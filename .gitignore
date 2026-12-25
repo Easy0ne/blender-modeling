@@ -1,0 +1,6 @@
+# Household photos, scans, measurements, working scenes and renders
+/private/
+
+# Local Blender and macOS artifacts
+*.blend[0-9]*
+.DS_Store
