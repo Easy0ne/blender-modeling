@@ -1,0 +1,467 @@
+import {contactShading} from "./ambient.js"
+import * as T from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { createIcons,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
+  Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
+  Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp } from 'lucide'
+import {model,lighting} from './model.js'
+const $=id=>document.getElementById(id)
+const scene=new T.Scene(), stage=$('stage'), data=JSON.parse($('data').textContent)
+const room=data.room, {width:w,length:l,entryEdge:e=w}=room
+const canvas=document.createElement('canvas')
+const context=canvas.getContext('webgl2',{alpha:true,antialias:true})
+if(!context){$('unsupported').hidden=false;throw Error('WebGL 2 unavailable')}
+const renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:true})
+renderer.shadowMap.enabled=true
+renderer.shadowMap.type=T.PCFSoftShadowMap
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.75))
+stage.append(canvas)
+const {groups,movable}=model(data,scene)
+lighting(scene,room)
+let camera,controls,mode,wallMode,showTop,selected,gesture,ruler=false
+const vector=(x,y,z)=>new T.Vector3(x,z,-y)
+const inside=()=>['inside','seat'].includes(mode)
+const deg=T.MathUtils.degToRad
+const toDeg=T.MathUtils.radToDeg
+const round=Math.round
+const aspect=()=>stage.clientWidth/stage.clientHeight
+const corners=groups.filter(g=>g.kind==='floor').flatMap(g=>{
+  const b=new T.Box3().setFromObject(g.node)
+  return [b.min.x,b.max.x].flatMap(x=>[b.min.z,b.max.z].flatMap(z=>[-90,room.height??3000].map(y=>new T.Vector3(x,y,z))))
+})
+function syncWalls(){
+  const {x,z}=camera.position
+  const blocked={west:x<0,east:x>w,south:z>0,north:-z>l,entry:x>e||-z<room.step||-z>room.entryEnd}
+  for(const g of groups) {
+    if(g.kind==='ceiling')g.node.visible=showTop
+    if(g.kind==='wall'||g.wall){
+      const id=g.wall||g.id
+      g.node.visible=wallMode===1||(wallMode===0&&!blocked[id])
+    }
+  }
+  $('walls').querySelector('span').textContent=['自动墙','全墙','无墙'][wallMode]
+  $('walls').classList.toggle('active',wallMode!==2)
+  $('ceiling').classList.toggle('active',showTop)
+}
+const shade=contactShading(renderer,scene)
+let dirty=false,redrawTimer
+function draw(){
+  if(dirty)return
+  dirty=true
+  requestAnimationFrame(()=>{
+    dirty=false
+    syncWalls()
+    renderer.render(scene,camera)
+    clearTimeout(redrawTimer)
+    if(mode!=="plan")redrawTimer=setTimeout(()=>shade(camera),130)
+  })
+}
+const target=vector(e/2,l/2,600)
+function initView(view){
+  mode=view
+  outline.visible=!inside()
+  clearMeasure()
+  controls?.dispose()
+  const top=view==='plan', ar=aspect()
+  camera=top?new T.OrthographicCamera(-1,1,1,-1,5,96000):new T.PerspectiveCamera(32,ar,8,96000)
+  controls=new OrbitControls(camera,canvas)
+  controls.target.copy(target)
+  controls.maxPolarAngle=Math.PI/2-.045
+  controls.maxDistance=36000
+  controls.minDistance=700
+  controls.zoomToCursor=true
+  controls.minZoom=.3
+  controls.maxZoom=16
+  wallMode=inside()?1:top?2:0
+  showTop=inside()
+  if(top){
+    const h=Math.max(l,e/ar)*1.27
+    Object.assign(camera,{top:h/2,bottom:-h/2,left:-h*ar/2,right:h*ar/2})
+    camera.position.copy(target).add(new T.Vector3(0,19000,.01))
+    controls.enableRotate=false
+    controls.mouseButtons.LEFT=T.MOUSE.PAN
+    controls.touches.ONE=T.TOUCH.PAN
+  } else if(inside()){
+    controls.enabled=false
+    const v=data.views?.[view==='seat'?1:0]
+    const eye=v?.eye||(view==='seat'?[w*.84,l*.25,1120]:[w*.43,l*.84,1500])
+    const aim=v?.target||(view==='seat'?[0,l*.25,1200]:[w*.5,0,990])
+    camera.fov=v?.fov||68
+    camera.position.copy(vector(...eye))
+    camera.lookAt(vector(...aim))
+  } else {
+    const toward=new T.Vector3(-1.27,1.53,.8).normalize()
+    camera.position.copy(target).add(toward)
+    camera.lookAt(target)
+    // Fit the projected endpoints, leaving room for controls on narrow displays.
+    const inverse=camera.quaternion.clone().invert()
+    const tan=Math.tan(deg(camera.fov/2))
+    const distance=Math.max(...corners.map(p=>{
+      const q=p.clone().sub(target).applyQuaternion(inverse)
+      return Math.max(Math.abs(q.x)*1.09/ar,Math.abs(q.y)*1.16)/tan+q.z
+    }))
+    camera.position.copy(target).addScaledVector(toward,distance)
+  }
+  camera.updateProjectionMatrix()
+  if(!inside())controls.update()
+  controls.addEventListener('change',draw)
+  document.querySelectorAll('[data-view]').forEach(el=>el.classList.toggle('active',el.dataset.view===mode))
+  hint()
+  draw()
+}
+function resize(){
+  const {clientWidth:width,clientHeight:height}=stage
+  renderer.setSize(width,height,false)
+  if(!camera)return
+  if(camera.isOrthographicCamera){
+    const h=Math.max(l,e/aspect())*1.27
+    Object.assign(camera,{top:h/2,bottom:-h/2,left:-h*aspect()/2,right:h*aspect()/2})
+  }else camera.aspect=aspect()
+  camera.updateProjectionMatrix()
+  draw()
+}
+function zoom(k){
+  if(inside())camera.fov=T.MathUtils.clamp(camera.fov/k,30,100)
+  else if(camera.isOrthographicCamera)camera.zoom=T.MathUtils.clamp(camera.zoom*k,.3,16)
+  else{
+    const d=camera.position.clone().sub(controls.target)
+    camera.position.copy(controls.target).add(d.multiplyScalar(1/k))
+    controls.update()
+  }
+  camera.updateProjectionMatrix()
+  draw()
+}
+$('plus').onclick=()=>zoom(1.25)
+$('minus').onclick=()=>zoom(.8)
+$('fit').onclick=()=>initView(mode)
+$('walls').onclick=()=>{wallMode=(wallMode+1)%3;draw()}
+$('ceiling').onclick=()=>{showTop=!showTop;draw()}
+document.querySelectorAll('[data-view]').forEach(el=>el.onclick=()=>initView(el.dataset.view))
+new ResizeObserver(resize).observe(stage)
+function hint(){
+  $('hint').textContent=ruler?'依次点选两个表面测量直线距离 · Esc 结束':inside()?'拖动环视 · 滚轮调视野 · 试摆请切回立体或俯视':mode==='plan'?'拖家具试摆 · 拖空白平移 · 滚轮缩放':'拖家具试摆 · 拖空白旋转 · 右键平移 · 滚轮缩放'
+}
+let timer
+function notify(msg){
+  clearTimeout(timer)
+  $('notice').hidden=false
+  $('notice').textContent=msg
+  timer=setTimeout(()=>$('notice').hidden=true,2500)
+}
+
+// A layout contains furniture transforms only. Never mutate the reference data.
+const initial=movable.map(({id,pos,yaw})=>({id,pos:[...pos],yaw}))
+const snapshot=()=>movable.map(g=>({id:g.id,pos:g.node.position.toArray(),yaw:toDeg(g.node.rotation.z)}))
+const undo=[],redo=[]
+function historyState(){
+  $('undo').disabled=!undo.length
+  $('redo').disabled=!redo.length
+}
+function record(before){
+  if(JSON.stringify(before)===JSON.stringify(snapshot()))return
+  undo.push(before)
+  if(undo.length>100)undo.shift()
+  redo.length=0
+  historyState()
+  clearMeasure()
+}
+function place(item,pose){
+  item.node.position.fromArray(pose.pos)
+  item.node.rotation.z=deg(pose.yaw)
+}
+function apply(list){
+  for(const g of movable)place(g,list.find(a=>a.id===g.id))
+  clearMeasure()
+  syncPanel()
+  historyState()
+  draw()
+}
+function step(src,dst){
+  if(!src.length)return
+  dst.push(snapshot())
+  apply(src.pop())
+}
+$('undo').onclick=()=>step(undo,redo)
+$('redo').onclick=()=>step(redo,undo)
+$('reset').onclick=()=>{
+  const previous=snapshot()
+  apply(initial)
+  record(previous)
+  notify('已恢复原始布局，可撤销')
+}
+function edit(editFn){
+  if(!selected)return
+  const previous=snapshot()
+  editFn(selected)
+  record(previous)
+  syncPanel()
+  draw()
+}
+function turn(angle){
+  edit(g=>{
+    // Rotate about the middle of the model, also for off-centre origins.
+    const offset=g.bounds.getCenter(new T.Vector3()).applyQuaternion(g.node.quaternion)
+    g.node.position.add(offset)
+    g.node.rotation.z+=deg(angle)
+    g.node.position.sub(g.bounds.getCenter(new T.Vector3()).applyQuaternion(g.node.quaternion))
+  })
+}
+$('ccw').onclick=()=>turn(90)
+$('cw').onclick=()=>turn(-90)
+$('restore').onclick=()=>edit(g=>place(g,g))
+for(const key of ['px','py','yaw']){
+  $(key).onchange=event=>{
+    const v=event.target.valueAsNumber
+    if(!Number.isFinite(v)||Math.abs(v)>100000){syncPanel();return}
+    edit(g=>{
+      if(key==='px')g.node.position.x=v
+      if(key==='py')g.node.position.y=v
+      if(key==='yaw')g.node.rotation.z=deg(v)
+    })
+  }
+}
+function select(g){
+  if(selected)selected.node.remove(outline)
+  selected=g
+  if(g){
+    const {min:a,max:b}=g.bounds, gap=22
+    outline.geometry.dispose()
+    outline.geometry=new T.BufferGeometry().setFromPoints([
+      [a.x-gap,a.y-gap],[b.x+gap,a.y-gap],[b.x+gap,b.y+gap],[a.x-gap,b.y+gap]
+    ].map(([x,y])=>new T.Vector3(x,y,a.z+6)))
+    g.node.add(outline)
+  }
+  syncPanel()
+  g?.button.scrollIntoView({block:'nearest'})
+  draw()
+}
+const outline=new T.LineLoop(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x007b66,depthTest:false,transparent:true}))
+outline.raycast=()=>{}
+outline.renderOrder=80
+function syncPanel(){
+  const g=selected
+  $('clear').hidden=$('edit').hidden=!g
+  $('label').textContent=g?'家具编辑':'空间概览'
+  $('title').textContent=g?.name||'客厅与玄关'
+  const {x,y,z}=g?.bounds.getSize(new T.Vector3())||{}
+  const arr=g?[[round(x),'X 外廓'],[round(y),'Y 外廓'],[round(z),'高度']]:[[w,'主区净宽'],['≈ '+l,'估算纵深']]
+  $('dimensions').replaceChildren(...arr.map(([val,label])=>{
+    const div=document.createElement('div'),n=document.createElement('strong'),u=document.createElement('small')
+    n.textContent=val
+    u.textContent=label+' / mm'
+    div.append(n,u)
+    return div
+  }))
+  $('note').textContent=g?(g.source||'位置与外廓为模型参考值'):'净宽为实测值，纵深按地砖估算。家具位置仍需复尺。'
+  if(g){
+    $('px').value=round(g.node.position.x)
+    $('py').value=round(g.node.position.y)
+    $('yaw').value=round(toDeg(g.node.rotation.z)*100)/100
+  }
+  for(const item of movable)item.button.classList.toggle('active',item===g)
+}
+const aside=document.querySelector('aside')
+$('toggle').onclick=()=>aside.classList.toggle('expanded')
+document.querySelector('.pad').onclick=ev=>{
+  if(!ev.target.closest('button,input')&&matchMedia('(max-width:720px)').matches&&!aside.classList.contains('expanded'))$('toggle').click()
+}
+$('clear').onclick=()=>select(null)
+$('count').textContent=movable.length
+for(const g of movable){
+  const icon = /沙发|弗瑞顿/.test(g.name)?'sofa':/琴/.test(g.name)?'piano':/桌|几/.test(g.name)?'table-2':/柜|书架/.test(g.name)?'library-big':/投影|电脑/.test(g.name)?'monitor':/椅/.test(g.name)?'armchair':'archive'
+  const b=document.createElement('button'),i=document.createElement('i')
+  i.dataset.lucide=icon
+  b.style.setProperty('--swatch',g.swatch)
+  b.append(i,g.name)
+  b.onclick=()=>select(g)
+  $('list').append(b)
+  g.button=b
+}
+
+// Surface measurement. Distances are taken directly in scene units.
+const ray=new T.Raycaster(), markers=new T.Group()
+scene.add(markers)
+function clearMeasure(){
+  for(const m of markers.children){m.geometry.dispose();m.material.dispose()}
+  markers.clear()
+  $('distance').hidden=true
+  draw()
+}
+function toggleMeasure(){
+  ruler=!ruler
+  clearMeasure()
+  $('ruler').classList.toggle('active',ruler)
+  canvas.style.cursor=ruler?'crosshair':''
+  hint()
+}
+$('ruler').onclick=toggleMeasure
+function measure(point){
+  if(markers.children.length>1)clearMeasure()
+  const dot=new T.Mesh(new T.SphereGeometry(21,12,10),new T.MeshBasicMaterial({color:0xff7122,depthTest:false,transparent:true}))
+  dot.renderOrder=100
+  dot.position.copy(point)
+  markers.add(dot)
+  if(markers.children.length===2){
+    const start=markers.children[0].position,delta=start.clone().sub(point)
+    const line=new T.Line(new T.BufferGeometry().setFromPoints([start,point]),new T.LineBasicMaterial({color:0xff7122,depthTest:false,transparent:true}))
+    line.renderOrder=100
+    markers.add(line)
+    $('distance').textContent='直线 '+round(delta.length())+' mm  ·  水平 '+round(Math.hypot(delta.x,delta.z))+' mm'
+    $('distance').hidden=false
+  }
+  draw()
+}
+function setRay(ev){
+  const rect=canvas.getBoundingClientRect()
+  camera.updateMatrixWorld()
+  ray.setFromCamera(new T.Vector2(2*(ev.clientX-rect.x)/rect.width-1,1-2*(ev.clientY-rect.y)/rect.height),camera)
+}
+canvas.addEventListener('pointerdown',ev=>{
+  if(ev.button!==0||gesture||ev.ctrlKey||ev.metaKey||ev.shiftKey||!ev.isPrimary)return
+  setRay(ev)
+  const hit=ray.intersectObjects(groups.filter(g=>g.node.visible).map(g=>g.node),true)[0]
+  const item=hit?.object.parent.userData.item
+  const start={pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,moved:false}
+  if(ruler&&hit){ev.stopImmediatePropagation();measure(hit.point);return}
+  if(item?.kind==='furniture'&&!inside()){
+    ev.stopImmediatePropagation()
+    canvas.setPointerCapture(ev.pointerId)
+    select(item)
+    gesture={...start,plane:new T.Plane(new T.Vector3(0,1,0),-hit.point.y),start:hit.point,origin:item.node.position.clone(),previous:snapshot()}
+  }else if(inside()){
+    ev.stopImmediatePropagation()
+    canvas.setPointerCapture(ev.pointerId)
+    gesture={...start,eye:new T.Euler().setFromQuaternion(camera.quaternion,'YXZ'),item}
+  }else gesture=start
+},true)
+canvas.addEventListener('pointermove',ev=>{
+  if(gesture?.pointer!==ev.pointerId)return
+  const {x,y,plane,start,origin,eye}=gesture
+  const dx=ev.clientX-x,dy=ev.clientY-y
+  if(!gesture.moved&&Math.hypot(dx,dy)<3)return
+  gesture.moved=true
+  if(plane){
+    setRay(ev)
+    const p=ray.ray.intersectPlane(plane,new T.Vector3())
+    if(!p)return
+    p.sub(start)
+    const snap=ev.altKey?1:10
+    selected.node.position.x=round((origin.x+p.x)/snap)*snap
+    selected.node.position.y=round((origin.y-p.z)/snap)*snap
+    syncPanel()
+    draw()
+  }
+  if(eye){
+    camera.rotation.set(T.MathUtils.clamp(eye.x-dy*.004,-1.5,1.5),eye.y-dx*.004,0,'YXZ')
+    draw()
+  }
+})
+function endDrag(ev){
+  if(gesture?.pointer!==ev.pointerId)return
+  if(gesture.plane)record(gesture.previous)
+  else if(!gesture.moved)select(gesture.item?.kind==='furniture'?gesture.item:null)
+  gesture=null
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endDrag)
+canvas.addEventListener('wheel',ev=>{if(inside()){ev.preventDefault();zoom(ev.deltaY<0?1.08:1/1.08)}},{passive:false})
+document.addEventListener('keydown',ev=>{
+  if(ev.target.tagName==='INPUT'||document.querySelector('dialog[open]')||gesture)return
+  if(ev.key==='Escape')ruler?toggleMeasure():select(null)
+  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'){ev.preventDefault();$(ev.shiftKey?'redo':'undo').click()}
+  const arrow={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowDown:[0,-1],ArrowUp:[0,1]}[ev.key]
+  if(arrow&&selected){
+    ev.preventDefault()
+    edit(g=>g.node.position.addScaledVector(new T.Vector3(...arrow,0),ev.shiftKey?100:10))
+  }
+})
+
+const key='home.layouts.'+$('data').dataset.key
+let slots=[]
+try{
+  const saved=JSON.parse(localStorage.getItem(key)||'[]')
+  if(Array.isArray(saved))slots=saved
+}catch{notify('浏览器储存不可用，请导出文件留存')}
+function persist(next){
+  try{
+    localStorage.setItem(key,JSON.stringify(next))
+    slots=next
+    return true
+  }catch{
+    notify('无法写入浏览器，请在方案中导出布局')
+    return false
+  }
+}
+function layout(){
+  return {version:1,units:'mm',scene:$('data').dataset.key,groups:snapshot()}
+}
+function loadLayout(obj){
+  if(obj.scene&&obj.scene!==$('data').dataset.key&&!confirm('来源场景版本不同。确认按相同物品编号导入位置？'))return
+  const rows=obj.groups
+  if(!Array.isArray(rows)||rows.length!==movable.length||movable.some(g=>!rows.some(r=>
+    r.id===g.id&&Array.isArray(r.pos)&&r.pos.length===3&&[...r.pos,r.yaw].every(x=>Number.isFinite(x)&&Math.abs(x)<1000000)
+  )))throw Error('无法导入，请核对物品编号、位置和角度')
+  const old=snapshot()
+  apply(rows)
+  record(old)
+  notify('布局已载入，可撤销')
+}
+function listSlots(){
+  const list=$('slots')
+  list.replaceChildren()
+  if(!slots.length)list.textContent='尚无保存的方案'
+  slots.forEach((s,i)=>{
+    const row=document.createElement('div')
+    const open=document.createElement('button'),del=document.createElement('button')
+    open.textContent=s.name
+    open.title='载入此方案'
+    open.onclick=()=>{
+      $('library').close()
+      try{loadLayout(s)}catch(e){notify(e.message)}
+    }
+    del.textContent='删除'
+    del.onclick=()=>{
+      if(confirm('删除方案「'+s.name+'」？')&&persist(slots.filter(x=>x!==s)))listSlots()
+    }
+    row.append(open,del)
+    list.append(row)
+  })
+}
+$('plans').onclick=()=>{listSlots();$('library').showModal()}
+$('save').onclick=()=>{
+  $('name').value='方案 '+(slots.length+1)
+  $('new').showModal()
+  $('name').select()
+}
+$('nameForm').onsubmit=ev=>{
+  ev.preventDefault()
+  const name=$('name').value.trim()
+  if(!name)return
+  $('new').close()
+  if(persist([{name,...layout()},...slots]))notify('已另存为「'+name+'」')
+}
+$('cancel').onclick=()=>$('new').close()
+$('export').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(layout(),null,2)],{type:'application/json'}))
+  const a=document.createElement('a')
+  a.href=url
+  a.download='layout-'+Date.now()+'.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(url),20000)
+}
+$('load').onclick=()=>$('file').click()
+$('file').onchange=async ev=>{
+  const file=ev.target.files[0]
+  if(!file)return
+  $('library').close()
+  try{
+    if(file.size>2_000_000)throw Error('文件过大')
+    loadLayout(JSON.parse(await file.text()))
+  }catch{notify('导入失败，请检查 JSON 布局与本房间的物品编号是否匹配')}
+  ev.target.value=''
+}
+createIcons({icons:{Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
+  Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
+  Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp}})
+resize()
+initView('overview')
+syncPanel()

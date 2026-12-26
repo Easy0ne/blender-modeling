@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>我的家 · 布局工作台</title>
+<!--style-->
+</head>
+<body>
+<header>
+  <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
+  <h1>我的家</h1><span class="studio">布局工作台</span>
+  <div class="spacer"></div>
+  <button title="撤销 (Ctrl/⌘ Z)" id="undo" disabled><i data-lucide="undo-2"></i></button>
+  <button title="重做 (Ctrl/⌘ Shift Z)" id="redo" disabled><i data-lucide="redo-2"></i></button>
+  <button id="plans"><i data-lucide="layers"></i>方案</button>
+  <button id="save" class="solid"><i data-lucide="bookmark-plus"></i>保存<span>方案</span></button>
+</header>
+<main>
+  <section id="stage" aria-label="住宅三维视图">
+    <div class="views tray">
+      <button data-view="overview"><i data-lucide="box"></i>立体</button>
+      <button data-view="plan"><i data-lucide="square-dashed"></i>俯视</button>
+      <button data-view="inside"><i data-lucide="footprints"></i>室内</button>
+      <button data-view="seat"><i data-lucide="armchair"></i>坐姿</button>
+    </div>
+    <div class="tools tray">
+      <button id="walls" title="墙体模式"><i data-lucide="panels-top-left"></i><span></span></button>
+      <button id="ceiling" title="显示或隐藏天花板"><i data-lucide="panel-top"></i>顶面</button>
+      <button id="ruler" title="点击两个可见表面测直线距离"><i data-lucide="ruler"></i>量距</button>
+    </div>
+    <div class="zoom tray">
+      <button title="放大" id="plus"><i data-lucide="plus"></i></button>
+      <button title="缩小" id="minus"><i data-lucide="minus"></i></button>
+      <button title="恢复当前视角" id="fit"><i data-lucide="scan"></i></button>
+    </div>
+    <div id="hint"></div>
+    <output id="distance" hidden></output>
+    <div id="notice" role="status" hidden></div>
+    <div id="unsupported" hidden>无法初始化 3D 视图，请使用支持 WebGL 2 并启用硬件加速的浏览器。</div>
+  </section>
+  <aside>
+    <button id="toggle" title="展开或收起家具面板"><i data-lucide="chevron-up"></i></button>
+    <div class="pad">
+      <div class="eyebrow"><span id="label">空间概览</span><button id="clear" hidden title="取消选择"><i data-lucide="x"></i></button></div>
+      <h2 id="title">客厅与玄关</h2>
+      <div id="dimensions"></div>
+      <p id="note">净宽为实测值，纵深按地砖估算。家具位置仍需复尺。</p>
+      <div id="edit" hidden>
+        <div class="inputs">
+          <label>X · 毫米<input type="number" step="10" id="px"></label>
+          <label>Y · 毫米<input type="number" step="10" id="py"></label>
+          <label>旋转 · 度<input type="number" step="1" id="yaw"></label>
+        </div>
+        <div class="actions">
+          <button id="ccw" title="逆时针旋转"><i data-lucide="rotate-ccw"></i>90°</button>
+          <button id="cw" title="顺时针旋转"><i data-lucide="rotate-cw"></i>90°</button>
+          <button id="restore" title="只恢复选中家具">归位</button>
+        </div>
+      </div>
+    </div>
+    <h3>可移动家具 <span id="count"></span></h3>
+    <div id="list"></div>
+    <div class="bottom"><button id="reset"><i data-lucide="history"></i>恢复原始布局</button></div>
+  </aside>
+</main>
+<dialog id="library">
+  <form method="dialog"><button title="关闭"><i data-lucide="x"></i></button></form>
+  <h2>我的方案</h2>
+  <p>方案仅保存在当前浏览器中。导出布局文件可备份或在其他设备上继续调整。</p>
+  <div id="slots"></div>
+  <div class="actions">
+    <button id="load"><i data-lucide="upload"></i>导入布局</button>
+    <button class="solid" id="export"><i data-lucide="download"></i>导出当前布局</button>
+  </div>
+  <input type="file" id="file" accept=".json" hidden>
+</dialog>
+<dialog id="new">
+  <h2>保存新方案</h2>
+  <form id="nameForm">
+    <input aria-label="方案名称" id="name" placeholder="方案名称" required maxlength="36">
+    <div class="actions"><button type="button" id="cancel">取消</button><button class="solid">保存</button></div>
+  </form>
+</dialog>
+<!--data-->
+<!--script-->
+</body>
+</html>
