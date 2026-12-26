@@ -242,7 +242,7 @@ function syncPanel(){
   const g=selected
   $('clear').hidden=$('edit').hidden=!g
   $('label').textContent=g?'家具编辑':'空间概览'
-  $('title').textContent=g?.name||'客厅与玄关'
+  $('title').textContent=g?.name||(data.demo?'示例客厅':'客厅与玄关')
   const {x,y,z}=g?.bounds.getSize(new T.Vector3())||{}
   const arr=g?[[round(x),'X 外廓'],[round(y),'Y 外廓'],[round(z),'高度']]:[[w,'主区净宽'],['≈ '+l,'估算纵深']]
   $('dimensions').replaceChildren(...arr.map(([val,label])=>{
@@ -252,7 +252,7 @@ function syncPanel(){
     div.append(n,u)
     return div
   }))
-  $('note').textContent=g?(g.source||'位置与外廓为模型参考值'):'净宽为实测值，纵深按地砖估算。家具位置仍需复尺。'
+  $('note').textContent=g?(g.source||'位置与外廓为模型参考值'):data.demo?'虚构场景，仅用于试用布局工具。':'净宽为实测值，纵深按地砖估算。家具位置仍需复尺。'
   if(g){
     $('px').value=round(g.node.position.x)
     $('py').value=round(g.node.position.y)
