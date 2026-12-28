@@ -4,6 +4,12 @@ const group = (kind,id,name,pos,...parts) => ({kind,id,name,pos,parts,yaw:0,sour
 const oak='#bd9163', mint='#498e82', wall='#eee8db'
 export default {
   demo:true,room:{width:4200,length:4500,height:2700},
+  checks:[
+    {id:'example',title:'示例茶几长边',note:'虚构示例。沿桌面长边量两端外沿，仅用于试用复尺功能。',
+      source:'示例',view:'俯视',rects:[[0,0,1300,700,'茶几']],start:[0,0],end:[1300,0]},
+    {id:'short',title:'示例茶几短边',note:'沿桌面短边从前沿量到后沿。',
+      source:'示例',view:'俯视',rects:[[0,0,1300,700,'茶几']],start:[0,0],end:[0,700]}
+  ],
   groups:[
     group('floor','floor','地板',[0,0,0],box([2100,2250,-45],[4200,4500,90],'#e6d4b8')),
     group('wall','north','后墙',[0,0,0],box([2100,4550,1350],[4200,100,2700],wall)),

@@ -26,11 +26,12 @@ export function layoutSchema(data,key) {
   const version=props.length?2:1
   const supports=new Set(items.filter(g=>g.kind==='furniture'&&g.surface).map(g=>g.id))
   const legacy=doc=>doc.version===1&&data.previous?.includes(doc.scene)
+  const compatible=doc=>doc.version===version&&data.compatible?.includes(doc.scene)
   function read(doc,allowLegacy=false) {
     if(doc?.units!=='mm'||!Array.isArray(doc.groups))throw Error('布局格式或单位无效')
     let rows=doc.groups
     if(allowLegacy&&legacy(doc))rows=[...rows,...props.map(original)]
-    else if(doc.version!==version||doc.scene!==key)throw Error('场景或布局版本不匹配')
+    else if(doc.version!==version||(doc.scene!==key&&!(allowLegacy&&compatible(doc))))throw Error('场景或布局版本不匹配')
     const map=new Map(rows.map(row=>[row.id,row]))
     if(map.size!==items.length||rows.length!==items.length)throw Error('物品清单不完整或重复')
     return items.map(g=>{

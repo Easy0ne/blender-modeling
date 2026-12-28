@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 4, 0),
+    "version": (0, 5, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -101,7 +101,8 @@ def load_layout(scene, layout):
         raise ValueError("物品清单不完整")
     if layout.get("version") == 1 and layout.get("scene") in json.loads(scene.get("home_previous","[]")):
         rows = rows + [pose_row(o, True) for o in items.values() if o["home_kind"] != "furniture"]
-    elif any(layout.get(k) != current[k] for k in ("version","scene")):
+    elif (layout.get("version") != current["version"] or
+          layout.get("scene") not in [current['scene'], *json.loads(scene.get("home_compatible", "[]"))]):
         raise ValueError("布局版本或场景不符，请使用匹配的布局。")
     if len(rows) != len(items):
         raise ValueError("物品清单不完整")
@@ -344,6 +345,47 @@ class HOME_OT_action(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def set_lighting(scene, key):
+    preset = json.loads(scene["home_light_presets"])[key]
+    def rgb(name):
+        raw = bytes.fromhex(preset[name][1:])
+        return tuple(((v/255+.055)/1.055)**2.4 if v > 10 else v/255/12.92 for v in raw)
+    for obj in scene.objects:
+        if obj.type != 'LIGHT' or 'home_emitter' not in obj.data:
+            continue
+        source = obj.data['home_emitter']
+        if source == 'window':
+            # In Cycles the daylight softbox must not appear in window glass.
+            obj.visible_glossy = obj.visible_transmission = key != 'day'
+        obj.data.energy = preset['watts'][source]
+        obj.data.color = rgb('sky' if source == 'window' else 'lamp')
+    background = scene.world.node_tree.nodes.get('Background')
+    if background:
+        background.inputs[0].default_value = (*rgb('sky'), 1)
+        background.inputs[1].default_value = preset['world']
+    for obj in scene.objects:
+        if obj.get('home_kind') != 'ceiling':
+            continue
+        for mat in obj.data.materials:
+            if mat and mat.name.startswith('light ') and mat.use_nodes:
+                shader = mat.node_tree.nodes.get('Principled BSDF')
+                if shader:
+                    shader.inputs['Emission Strength'].default_value = preset['emission']
+                    shader.inputs['Emission Color'].default_value = (*rgb('lamp'), 1)
+    scene['home_light'] = key
+
+
+class HOME_OT_light(bpy.types.Operator):
+    bl_idname = 'home.light'
+    bl_label = '切换照明'
+    bl_options = {'UNDO'}
+    preset: StringProperty()
+
+    def execute(self, context):
+        set_lighting(context.scene, self.preset)
+        return {'FINISHED'}
+
+
 class HOME_OT_detail(bpy.types.Operator):
     bl_idname = "home.detail"
     bl_label = "物品取放与开合"
@@ -418,6 +460,18 @@ class HOME_PT_layout(bpy.types.Panel):
             row = layout.row(align=True)
             for key,title in cmds:
                 row.operator("home.action", text=title).action = key
+        if scene.get('home_light_presets'):
+            row = layout.row(align=True)
+            for name, preset in json.loads(scene['home_light_presets']).items():
+                row.operator("home.light", text=preset['name'], depress=scene['home_light']==name).preset = name
+            layout.label(text="渲染预览或 F12 查看光照")
+        if scene.get('home_checks') and scene['home_checks'] != '[]':
+            box = layout.box()
+            box.prop(scene, 'home_show_checks', text="原貌复尺 · 毫米", toggle=True)
+            if scene.home_show_checks:
+                for item in json.loads(scene['home_checks']):
+                    size = sum((a-b)**2 for a,b in zip(item['start'], item['end']))**.5
+                    box.label(text=f"{item['title']}  {size:g} · {item['source']}")
         if scene.get('home_details'):
             row = layout.row(align=True)
             for key,title in (("cam05","茶几"),("cam06","电视柜"),("cam07","玄关")):
@@ -468,10 +522,11 @@ class HOME_PT_layout(bpy.types.Panel):
         layout.operator("home.action", text="恢复原始布局").action = 'reset'
 
 
-classes = (HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
+classes = (HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
 
 
 def register():
+    bpy.types.Scene.home_show_checks = bpy.props.BoolProperty(default=False)
     for cls in classes:
         bpy.utils.register_class(cls)
     reset_receiver(None)
@@ -481,6 +536,7 @@ def register():
 
 
 def unregister():
+    del bpy.types.Scene.home_show_checks
     if bpy.app.timers.is_registered(poll_shared):
         bpy.app.timers.unregister(poll_shared)
     bpy.app.handlers.load_post.remove(reset_receiver)

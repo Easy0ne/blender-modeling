@@ -1,0 +1,17 @@
+{
+  "evening": {
+    "name":"主灯", "lamp":"#fff8ee", "sky":"#94b4d0", "world":0.028,
+    "watts":{"main":115,"desk":62,"entry":25,"window":2}, "emission":4.5,
+    "web":{"key":1.15,"ambient":1.1,"bulb":4.8,"window":0.02}
+  },
+  "day": {
+    "name":"日光", "lamp":"#fff4df", "sky":"#e9f3ff", "world":0.69,
+    "watts":{"main":0,"desk":0,"entry":0,"window":207}, "emission":0,
+    "web":{"key":1.75,"ambient":1.42,"bulb":0,"window":0.95}
+  },
+  "warm": {
+    "name":"暖灯", "lamp":"#ffcb93", "sky":"#89a8ca", "world":0.045,
+    "watts":{"main":67,"desk":43,"entry":15,"window":1}, "emission":2.5,
+    "web":{"key":0.92,"ambient":0.98,"bulb":3.7,"window":0.01}
+  }
+}

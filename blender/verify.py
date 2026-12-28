@@ -42,6 +42,24 @@ if spec:
 
 panel.register()
 base = panel.snapshot(scene)
+if scene.get("home_light_presets"):
+    assert json.loads(scene["home_checks"]) == data.get("checks", [])
+    active = scene['home_light']
+    camera = scene.camera
+    lights = {o.data['home_emitter']:o for o in scene.objects if o.type=='LIGHT' and o.data.get('home_emitter')}
+    for fixture in data.get("lights", []):
+        lamp = lights[fixture["key"]]
+        assert (lamp.location*1000 - Vector(fixture["pos"])).length < .01
+        assert abs(lamp.data.size*1000 - fixture["size"]) < .01
+    for key,preset in json.loads(scene['home_light_presets']).items():
+        bpy.ops.home.light(preset=key)
+        assert scene['home_light'] == key
+        for emitter,lamp in lights.items():
+            if emitter=='window':
+                assert lamp.visible_glossy == lamp.visible_transmission == (key != 'day')
+            assert abs(lamp.data.energy-preset["watts"][emitter]) < .001
+        assert scene.camera == camera and panel.snapshot(scene) == base
+    bpy.ops.home.light(preset=active)
 obj = panel.furniture(scene)[0]
 bpy.context.view_layer.objects.active = obj
 bpy.ops.home.action(action='left')

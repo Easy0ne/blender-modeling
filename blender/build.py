@@ -45,25 +45,26 @@ def surface(tag, color):
         bs.inputs['Metallic'].default_value=.55
     if tag=='light':
         bs.inputs['Emission Color'].default_value=base
-        bs.inputs['Emission Strength'].default_value=2.7
     if tag=='glass':
-        bs.inputs['Metallic'].default_value=.55
-        bs.inputs['Transmission Weight'].default_value=.33
+        bs.inputs['Metallic'].default_value=.46
+        bs.inputs['Transmission Weight'].default_value=.68
         bs.inputs['IOR'].default_value=1.46
-    if tag in ('fabric','wood','tile'):
+    if tag in ('linen','plaid','satin','fabric','wood','tile'):
+        cloth=tag not in ('wood','tile')
+        bs.inputs['Roughness'].default_value={'satin':.39,'wood':.42,'tile':.18}.get(tag,.81)
         tc=nodes.new('ShaderNodeTexCoord')
         tc.location=(-1070,0)
         mapping=nodes.new('ShaderNodeVectorMath')
         mapping.location=(-865,0)
         mapping.operation='MULTIPLY'
-        mapping.inputs[1].default_value={'wood':(3.5,.38,9),'fabric':(1,1,1),'tile':(1.7,1.2,1)}[tag]
+        mapping.inputs[1].default_value={'wood':(9,.5,7),'tile':(1.4,1.25,1)}.get(tag,(1,1,1))
         link(tc.outputs['Object'],mapping.inputs[0])
         noise=nodes.new('ShaderNodeTexNoise')
         noise.location=(-645,0)
         link(mapping.outputs[0],noise.inputs['Vector'])
-        noise.inputs['Scale'].default_value={'fabric':395,'tile':3.9,'wood':6.3}[tag]
+        noise.inputs['Scale'].default_value={'wood':8,'tile':4.9}.get(tag,270)
         noise.inputs['Detail'].default_value=5
-        noise.inputs['Distortion'].default_value=.9 if tag=='tile' else .25
+        noise.inputs['Distortion'].default_value=1.4 if tag=='tile' else .46
         ramp=nodes.new('ShaderNodeValToRGB')
         ramp.location=(-380,80)
         link(noise.outputs['Fac'],ramp.inputs[0])
@@ -71,7 +72,12 @@ def surface(tag, color):
             el.position=pos
             el.color=tuple(min(1,c*k) for c in base[:3])+(1,)
         if tag=='tile':
-            ramp.color_ramp.elements.new(.677).color=(.96,.87,.76,1)
+            # Thin, irregular calcite seams in the stone. The scale uses metres.
+            for k in (.386,.605):
+                for delta,amount in ((-.009,.84),(0,1.88),(.008,1.07)):
+                    ramp.color_ramp.elements.new(k+delta).color=tuple(c*amount for c in base[:3])+(1,)
+            bs.inputs['Coat Weight'].default_value=.17
+            bs.inputs['Coat Roughness'].default_value=.145
         link(ramp.outputs[0],bs.inputs['Base Color'])
         if tag!='tile':
             bump=nodes.new('ShaderNodeBump')
@@ -80,12 +86,12 @@ def surface(tag, color):
             bump.inputs['Distance'].default_value=.0007
             link(noise.outputs['Fac'],bump.inputs['Height'])
             link(bump.outputs[0],bs.inputs['Normal'])
-        if tag=='fabric':
+        if cloth:
             # Layer a diagonal weave over noise in object space. Only the shading changes.
             weave=nodes.new('ShaderNodeTexWave')
             weave.location=(-840,-360)
             weave.bands_direction='DIAGONAL'
-            weave.inputs['Scale'].default_value=115
+            weave.inputs['Scale'].default_value=68 if tag=='linen' else 127
             weave.inputs['Distortion'].default_value=2
             weave.inputs['Detail'].default_value=2
             link(tc.outputs['Object'],weave.inputs['Vector'])
@@ -96,7 +102,20 @@ def surface(tag, color):
             link(noise.outputs['Fac'],height.inputs[1])
             link(height.outputs[0],bump.inputs['Height'])
             bump.inputs['Distance'].default_value=.00036
-            bs.inputs['Sheen Weight'].default_value=.24
+            bs.inputs['Sheen Weight'].default_value=.36 if tag=='satin' else .11
+            if tag in ('plaid','linen'):
+                # Alternate vertical and horizontal yarn tones for upholstery.
+                pattern=nodes.new('ShaderNodeTexChecker')
+                pattern.location=(-580,-640)
+                pattern.inputs['Scale'].default_value=11 if tag=='plaid' else 146
+                link(tc.outputs['Object'],pattern.inputs['Vector'])
+                mix=nodes.new('ShaderNodeMixRGB')
+                mix.location=(-165,90)
+                mix.blend_type='MULTIPLY'
+                mix.inputs[0].default_value=.56 if tag=='plaid' else .17
+                link(ramp.outputs[0],mix.inputs[1])
+                link(pattern.outputs[0],mix.inputs[2])
+                link(mix.outputs[0],bs.inputs['Base Color'])
     return mat
 
 def collection(name):
@@ -104,7 +123,7 @@ def collection(name):
     bpy.context.scene.collection.children.link(col)
     return col
 
-def mesh_group(group, col):
+def mesh_group(group, col, profiles):
     # Parts stay as separate mesh islands. Each piece of furniture is one selectable object.
     verts,faces,indices,shading=[],[],[],[]
     mats=[]
@@ -116,7 +135,12 @@ def mesh_group(group, col):
         bm=bmesh.new()
         kind=p['type']
         dims=metres(p['size'])
-        if kind=='box':
+        if 'profile' in p:
+            profile=profiles[p['profile']]
+            points=[bm.verts.new(v) for v in profile['vertices']]
+            for face in profile['faces']:
+                bm.faces.new([points[i] for i in face])
+        elif kind=='box':
             bmesh.ops.create_cube(bm,size=1)
         elif kind=='sphere':
             bmesh.ops.create_uvsphere(bm,u_segments=28,v_segments=16,radius=.5)
@@ -125,7 +149,7 @@ def mesh_group(group, col):
         else:
             raise ValueError(kind)
         bmesh.ops.scale(bm,verts=bm.verts[:],vec=dims)
-        if kind=='box' and p['r']:
+        if kind=='box' and 'profile' not in p and p['r']:
             bmesh.ops.bevel(bm,geom=bm.edges[:],offset=p['r']*.001,segments=6 if p['r']>15 else 3,profile=.5,affect='EDGES')
         bm.verts.index_update()
         bm.normal_update()
@@ -136,7 +160,7 @@ def mesh_group(group, col):
         for f in bm.faces:
             faces.append([offset+v.index for v in f.verts])
             indices.append(mi)
-            shading.append(kind=='sphere' or (kind=='cylinder' and len(f.verts)==4) or
+            shading.append('profile' in p or kind=='sphere' or (kind=='cylinder' and len(f.verts)==4) or
                            (kind=='box' and max(map(abs,f.normal))<.99999))
         bm.free()
     me=bpy.data.meshes.new(group['id'])
@@ -178,24 +202,46 @@ def setup_lighting(scene,data,col):
     room=data['room']
     x=room['width']/2
     y=room['step']/2
-    def area(label,eye,target,power,size,color):
+    def area(label,eye,target,power,size,color,key):
         lamp=bpy.data.lights.new(label,'AREA')
+        lamp['home_emitter']=key
+        if key=='window':
+            # The softbox represents light from outside. Its rectangle should
+            # not appear as a physical luminous panel in the glazing.
+            lamp.specular_factor=0
         lamp.energy=power
-        lamp.shape='DISK'
+        lamp.shape='SQUARE' if key in ('main','window') else 'DISK'
         lamp.size=size
         lamp.color=color
         obj=bpy.data.objects.new(label,lamp)
         col.objects.link(obj)
         aim(obj,eye,target)
         obj.hide_set(True)
-    area('01 · 主灯',(x,y,room['height']-120),(x,y,0),168,1.33,(1,.904,.78))
-    area('02 · 门厅',(x,room['length']-1440,room['lowHeight']-115),(x,room['length']-1440,0),103,1.09,(1,.9,.75))
-    area('03 · 入口',(room['entryEdge']-660,room['entryEnd']-720,room['lowHeight']-110),(room['entryEdge']-630,room['entryEnd']-800,0),54,.8,(1,.84,.69))
-    area('04 · 阳台漫射光',(x,190,1760),(x,y,680),145,2.15,(.78,.86,1))
+    presets=json.loads((Path(__file__).resolve().parent.parent/'lighting.json').read_text())
+    scene['home_light_presets']=json.dumps(presets)
+    scene['home_light']='evening'
+    for mat in bpy.data.materials:
+        if mat.name.startswith('light '):
+            emit=mat.node_tree.nodes.get('Principled BSDF')
+            emit.inputs['Emission Color'].default_value=linear(presets['evening']['lamp'])
+            emit.inputs['Emission Strength'].default_value=presets['evening']['emission']
+    preset=presets['evening']
+    names={'main':'主灯','desk':'工作区','entry':'玄关','window':'阳台漫射光'}
+    fixtures=data.get('lights') or [
+        {'key':'main','pos':[x,y,room['height']-120],'size':620},
+        {'key':'desk','pos':[x,room['length']-1440,room['lowHeight']-115],'size':420},
+        {'key':'entry','pos':[room['entryEdge']-660,room['entryEnd']-720,room['lowHeight']-110],'size':150},
+        {'key':'window','pos':[x,105,1480],'size':2400}]
+    for i,fixture in enumerate(fixtures):
+        key=fixture['key']
+        eye=fixture['pos']
+        target=(x,y,840) if key=='window' else (*eye[:2],0)
+        area(f"L{i+1:02} · "+names[key],eye,target,preset['watts'][key],fixture['size']*.001,
+             linear(preset['sky' if key=='window' else 'lamp'])[:3],key)
     scene.world=bpy.data.worlds.new('柔光环境')
     scene.world.use_nodes=True
-    scene.world.node_tree.nodes.get('Background').inputs[0].default_value=(.70,.79,.92,1)
-    scene.world.node_tree.nodes.get('Background').inputs[1].default_value=.48
+    scene.world.node_tree.nodes.get('Background').inputs[0].default_value=linear(preset['sky'])
+    scene.world.node_tree.nodes.get('Background').inputs[1].default_value=preset['world']
     for i,v in enumerate(data['views']):
         cam=bpy.data.cameras.new(v['name'])
         obj=bpy.data.objects.new(f"{i+1:02} · "+v['name'],cam)
@@ -266,11 +312,13 @@ def main():
     props=collection('05  独立物品')
     joints=collection('06  门窗与抽屉')
     objects={}
+    s['home_compatible']=json.dumps(data.get('compatible',[]))
+    s['home_checks']=json.dumps(data.get('checks',[]),ensure_ascii=False)
     s['home_previous']=json.dumps(data.get('previous',[]))
     s['home_details']=len(data['views'])>=7
     for group in data['groups']:
         col={'ceiling':roof,'furniture':items,'prop':props,'joint':joints}.get(group['kind'],arch)
-        obj=objects[group['id']]=mesh_group(group,col)
+        obj=objects[group['id']]=mesh_group(group,col,data.get('profiles',{}))
         if group['id']=='LR01':
             for k,v in data['friheten'].items():obj[k+' (mm)']=v
     for obj in objects.values():
@@ -299,7 +347,7 @@ def main():
     note=bpy.data.texts.new("起步说明.txt")
     note.write("俯视图中点选整件家具，G 移动，R 旋转。Z 高度默认锁定。另存副本试摆。\n"
                "顶面仅在视图中隐藏，渲染时自动显示。F12 从活动相机渲染。\n"
-               "请安装 v0.4 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
+               "请安装 v0.5 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
     bpy.ops.wm.save_as_mainfile(filepath=str(opts.output.resolve()),compress=True)
 if __name__=='__main__':
     main()

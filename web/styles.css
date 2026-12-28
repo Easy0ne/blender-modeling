@@ -187,3 +187,42 @@ aside{overflow-y:auto}
  main:has(aside.expanded) #hint{display:none}
  .headline h2{font-size:16px}
 }
+
+#lights{display:inline-flex;gap:4px;align-items:center;border-radius:9px;padding:0 5px;color:var(--accent)}
+#lights select,.actualRow select{background:white;font:inherit;border:0;color:inherit;cursor:pointer}
+#lights select{min-height:34px;font-size:13px}
+#stage[data-light="warm"]{background:radial-gradient(ellipse at center,#fcf5ea,#e2d8c7)}
+#stage[data-light="day"]{background:radial-gradient(ellipse at center,#f9fcff,#e3ebf1)}
+#measurements{width:min(724px,95vw);max-height:92dvh}
+#measurements form{float:right}
+#measurements h2{margin:4px 0 14px}
+#surveyGrid{display:grid;grid-template-columns:30% 1fr;gap:20px}
+#surveyGrid section{min-width:0}
+#targets{display:flex;flex-direction:column;gap:4px}
+#targets button{justify-content:space-between;min-height:40px;white-space:nowrap;gap:5px}
+#targets small{font-size:11px;color:var(--muted)}
+#diagram{border-radius:12px;background:#f5f6f1}
+#diagram svg{width:100%;display:block;font-size:12px;fill:var(--ink)}
+#instructions{font-size:13px;color:var(--ink);min-height:43px}
+#readings{color:var(--muted);margin:7px 0 16px;font-size:12px}
+#measurements label{font-size:12px;color:var(--muted)}
+.actualRow{display:flex;gap:9px;align-items:center;margin-top:5px}
+.actualRow input{min-width:0;flex:1}
+.actualRow button{padding:0 18px}
+#delta{display:block;margin-top:8px;color:var(--accent);font-size:12px}
+#delta.warning{color:#a94419}
+.surveyEnd{border-top:1px solid var(--rule);margin-top:18px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.surveyEnd .actions{flex:none}
+@media(max-width:960px){.studio{display:none}#connection{max-width:14vw}}
+@media(max-width:720px){
+ #survey svg,#lights svg{display:none}
+ #survey,#lights{padding:0 3px}
+ #surveyGrid{display:block}
+ #measurements{padding:16px}
+ #targets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin-bottom:10px}
+ #targets button{min-height:32px;font-size:12px;padding:0 5px}
+ .surveyEnd{display:block;padding-top:2px}
+}
+@media(max-width:410px){header h1,#plans svg,#save svg{display:none}#targets small{display:none}}
+@media(max-width:355px){header .mark{display:none}}
+@media(max-width:720px){#targets button[data-recorded]::after{content:'✓';color:var(--accent)}}

@@ -1,3 +1,5 @@
+import {measurements} from './measurements.js'
+import presets from '../lighting.json'
 import {details,rowFor} from './details.js'
 import {layoutSchema,original} from './layout.mjs'
 import {passage} from './passage.js'
@@ -7,7 +9,7 @@ import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createIcons,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp } from 'lucide'
+  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList } from 'lucide'
 import {inspection} from './inspection.js'
 import {model,lighting} from './model.js'
 const $=id=>document.getElementById(id)
@@ -21,8 +23,17 @@ renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFSoftShadowMap
 renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.75))
 stage.append(canvas)
-const {groups,movable,root}=model(data,scene)
-lighting(scene,room)
+const {groups,movable,root,materials}=model(data,scene)
+const relight=lighting(scene,data,materials)
+for(const [key,preset] of Object.entries(presets))$('illumination').add(new Option(preset.name,key))
+$('illumination').onchange=()=>{
+  const key=$('illumination').value
+  relight(presets[key])
+  stage.dataset.light=key
+  draw()
+}
+relight(presets.evening)
+measurements(data,$('data').dataset.key)
 let camera,controls,mode,wallMode,showTop,selected,gesture,ruler=false
 const vector=(x,y,z)=>new T.Vector3(x,z,-y)
 const inside=()=>['inside','seat'].includes(mode)
@@ -540,11 +551,11 @@ $('baseline').onclick=()=>compare('原始布局',initial)
 function listSlots(){
   const list=$('slots')
   list.replaceChildren()
-  for(const previous of data.previous||[]){
+  for(const previous of [...data.previous||[],...data.compatible||[]]){
     try{
       const old=JSON.parse(localStorage.getItem('home.layouts.'+previous)||'[]')
       for(const doc of old){
-        if(!schema.legacy(doc))continue
+        try{schema.read(doc,true)}catch{continue}
         const b=document.createElement('button')
         b.textContent='载入旧版 · '+doc.name
         b.onclick=()=>{$('library').close();try{loadLayout(doc)}catch(e){notify(e.message)}}
@@ -606,7 +617,7 @@ $('file').onchange=async ev=>{
 }
 createIcons({icons:{Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp}})
+  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList}})
 resize()
 initView('overview')
 syncPanel()

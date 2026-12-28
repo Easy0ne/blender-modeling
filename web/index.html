@@ -10,9 +10,11 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.4</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.5</span>
   <div class="spacer"></div>
   <span id="connection" hidden role="status"></span>
+  <label id="lights" title="照明预览，切换不会改动布局"><i data-lucide="lightbulb"></i><select id="illumination" aria-label="照明预览"></select></label>
+  <button id="survey" title="原貌复尺" hidden><i data-lucide="clipboard-list"></i>复尺</button>
   <button title="撤销 (Ctrl/⌘ Z)" id="undo" disabled><i data-lucide="undo-2"></i></button>
   <button title="重做 (Ctrl/⌘ Shift Z)" id="redo" disabled><i data-lucide="redo-2"></i></button>
   <button id="plans"><i data-lucide="layers"></i>方案</button>
@@ -110,6 +112,29 @@
     <div class="bottom"><button id="reset"><i data-lucide="history"></i>恢复原始布局</button></div>
   </aside>
 </main>
+<dialog id="measurements" aria-labelledby="measureTitle">
+  <form method="dialog"><button aria-label="关闭复尺"><i data-lucide="x"></i></button></form>
+  <div class="eyebrow" id="progress"></div>
+  <h2 id="measureTitle">原貌复尺</h2>
+  <div id="surveyGrid">
+    <nav id="targets" aria-label="复尺项目"></nav>
+    <section>
+      <div id="diagram"></div>
+      <p id="instructions"></p>
+      <div id="readings"></div>
+      <label for="actual">卷尺读数</label>
+      <div class="actualRow"><input id="actual" inputmode="decimal" autocomplete="off" placeholder="待测">
+        <select aria-label="读数单位" id="units"><option value="1">毫米</option><option value="10">厘米</option></select>
+        <button id="record" class="solid">记录</button></div>
+      <output id="delta" role="status"></output>
+    </section>
+  </div>
+  <div class="surveyEnd">
+    <p id="surveyNote"></p>
+    <div class="actions"><button id="readChecks">导入记录</button><button id="writeChecks">导出记录</button></div>
+    <input type="file" id="checkFile" accept=".json" hidden>
+  </div>
+</dialog>
 <dialog id="library">
   <form method="dialog"><button title="关闭"><i data-lucide="x"></i></button></form>
   <h2>我的方案</h2>
