@@ -3,7 +3,8 @@ import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createIcons,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp } from 'lucide'
+  BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp } from 'lucide'
+import {inspection} from './inspection.js'
 import {model,lighting} from './model.js'
 const $=id=>document.getElementById(id)
 const scene=new T.Scene(), stage=$('stage'), data=JSON.parse($('data').textContent)
@@ -232,7 +233,8 @@ function select(g){
     g.node.add(outline)
   }
   syncPanel()
-  g?.button.scrollIntoView({block:'nearest'})
+  if(matchMedia('(max-width:720px)').matches)aside.scrollTop=0
+  else g?.button.scrollIntoView({block:'nearest'})
   draw()
 }
 const outline=new T.LineLoop(new T.BufferGeometry(),new T.LineBasicMaterial({color:0x007b66,depthTest:false,transparent:true}))
@@ -259,9 +261,15 @@ function syncPanel(){
     $('yaw').value=round(toDeg(g.node.rotation.z)*100)/100
   }
   for(const item of movable)item.button.classList.toggle('active',item===g)
+  inspector.sync(g,ruler,gesture?.moved)
+  outline.material.color.setHex(g?.warning?0xb23211:0x007b66)
 }
 const aside=document.querySelector('aside')
-$('toggle').onclick=()=>aside.classList.toggle('expanded')
+$('toggle').onclick=()=>{
+  aside.classList.toggle('expanded')
+  aside.scrollTop=0
+  inspector.dockReport()
+}
 document.querySelector('.pad').onclick=ev=>{
   if(!ev.target.closest('button,input')&&matchMedia('(max-width:720px)').matches&&!aside.classList.contains('expanded'))$('toggle').click()
 }
@@ -278,6 +286,11 @@ for(const g of movable){
   g.button=b
 }
 
+const inspector=inspection(data,movable,select,(item,dx,dy)=>{
+  select(item)
+  edit(g=>{g.node.position.x+=dx;g.node.position.y+=dy})
+})
+
 // Surface measurement. Distances are taken directly in scene units.
 const ray=new T.Raycaster(), markers=new T.Group()
 scene.add(markers)
@@ -292,6 +305,7 @@ function toggleMeasure(){
   clearMeasure()
   $('ruler').classList.toggle('active',ruler)
   canvas.style.cursor=ruler?'crosshair':''
+  syncPanel()
   hint()
 }
 $('ruler').onclick=toggleMeasure
@@ -361,6 +375,7 @@ function endDrag(ev){
   if(gesture.plane)record(gesture.previous)
   else if(!gesture.moved)select(gesture.item?.kind==='furniture'?gesture.item:null)
   gesture=null
+  syncPanel()
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endDrag)
 canvas.addEventListener('wheel',ev=>{if(inside()){ev.preventDefault();zoom(ev.deltaY<0?1.08:1/1.08)}},{passive:false})
@@ -461,7 +476,7 @@ $('file').onchange=async ev=>{
 }
 createIcons({icons:{Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp}})
+  BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp}})
 resize()
 initView('overview')
 syncPanel()

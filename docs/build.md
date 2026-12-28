@@ -6,6 +6,8 @@
 
 **网页**　解压后用支持 WebGL 2 的浏览器打开 home.html。切到「俯视」拖家具，滚轮放大。点列表里的物品可以输入位置和角度。「量距」需要点两个表面，测得的是点击点的距离，通行宽度需要自己选对端点。用「方案」导出当前布局，另存为 JSON。浏览器本地保存可能因清理缓存或更换文件路径而丢失。
 
+**网页 v0.2**　选中家具查看按俯视方向的可移动距离。用「沙发床」检查预留区。点击「试移」才会改变家具坐标，撤销可恢复。斜线预览只在网页显示。详细的检查范围见[网页说明](../web/README.md)。与 v0.1 共用原始场景时，旧布局可直接导入。更换本地 HTML 路径前，先在旧版导出需要保留的方案。
+
 **Blender**　用 Blender 4.3 或更高版本打开 living.blend。默认俯视，顶面在视口中隐藏，渲染时显示。单击家具按 G 移动，用 X 或 Y 限定轴向，俯视按 R 旋转。每组家具由一个网格的多个独立部分组成，按 Tab 进入编辑模式、悬停并按 L 可选择相连部分。其他软件版本请先试用副本。
 
 **可选中文面板**　在 Blender 的「编辑 → 偏好设置 → 插件」菜单中选择「从磁盘安装」，选择 home_panel.py 并启用「我的家 · 布局工具」。切换到物体模式，在 3D 视图按 N，打开「我的家」。可以输入位置、旋转、单独归位、恢复全屋初始摆放和切换观察点。墙面和顶面按钮只改变视口可见性。使用导入前先另存当前摆放。
@@ -25,6 +27,7 @@ test ! -e private/next && cp -R private/v01 private/next
 # 修改副本中的参数后
 python3 private/next/compose.py
 npm --prefix web ci
+npm --prefix web test
 node web/build.js private/next/scene.json private/next/candidate.html
 blender -b --factory-startup --python-exit-code 1 -P blender/build.py -- private/next/scene.json private/next/candidate.blend --scan private/scan01/scan-reference.blend
 blender -b private/next/candidate.blend --python-exit-code 1 -P blender/verify.py -- private/next/scene.json private/next/candidate.html

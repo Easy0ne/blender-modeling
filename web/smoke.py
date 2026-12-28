@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else '../private/v01/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v02/home.html')
 errors, requests = [], []
 
 
@@ -23,17 +23,41 @@ with sync_playwright() as runner:
         executable_path=shutil.which("chromium"),
         args=['--enable-unsafe-swiftshader'],
     )
-    tab = browser.new_page(viewport={'width': 1120, 'height': 740}, accept_downloads=True)
+    tab = browser.new_page(viewport={'width': 1120, 'height': 740}, accept_downloads=True, device_scale_factor=.75)
+    tab.set_default_timeout(60000)
     tab.on("pageerror", lambda err: errors.append(str(err)))
     tab.route("**/*", intercept)
     tab.goto('http://127.0.0.1/')
+    assert tab.evaluate("getComputedStyle(document.body).display === 'flex'")
+    assert tab.locator('canvas').evaluate("e => getComputedStyle(e).position === 'absolute'")
     data = json.loads(tab.locator('#data').text_content())
     furniture = [g for g in data['groups'] if g['kind'] == 'furniture']
     assert tab.locator('#list button').count() == len(furniture) > 0
     tab.locator('[data-view=plan]').click()
+    if tab.is_visible('#bed'):
+        tab.click('#bed')
+        assert tab.is_visible('#check')
+        before = [tab.input_value(i) for i in ('#px', '#py')]
+        if data.get('demo'):
+            assert tab.is_visible('#resolve')
+        if tab.is_visible('#resolve'):
+            tab.click('#resolve')
+            assert [tab.input_value(i) for i in ('#px', '#py')] != before
+            assert tab.is_visible('#range') and tab.locator('#steps strong').count() == 4
+            assert tab.locator('button.active.conflict').count() == 0
+            tab.click('#undo')
+            assert [tab.input_value(i) for i in ('#px', '#py')] == before
+            assert tab.is_visible('#resolve')
+        tab.click('#bed')
+        assert tab.get_attribute('#bed', 'aria-pressed') == 'false'
     tab.locator('#list button').first.click()
     field = tab.locator('#px')
     origin = float(field.input_value())
+    field.fill('-5000')
+    field.blur()
+    assert tab.is_visible('#check.warning') and tab.is_visible('#list .conflict')
+    tab.click('#undo')
+    assert float(field.input_value()) == origin
     field.fill(str(origin + 110))
     field.blur()
     tab.click('#undo')
@@ -48,7 +72,9 @@ with sync_playwright() as runner:
     with tab.expect_download() as download:
         tab.click('#export')
     exported = download.value.path()
-    rows = json.loads(exported.read_text())['groups']
+    layout = json.loads(exported.read_text())
+    assert layout['scene'] == tab.get_attribute('#data', 'data-key')
+    rows = layout['groups']
     assert [r['id'] for r in rows] == [r['id'] for r in furniture]
     assert abs(rows[0]['yaw'] - furniture[0]['yaw'] - 90) < 0.001
     tab.keyboard.press('Escape')
@@ -71,4 +97,4 @@ with sync_playwright() as runner:
     assert not errors, errors
     assert not set(requests) - {'http://127.0.0.1/'}, requests
     browser.close()
-    print('OK: scene, views, transformations, history, save, reload, export, import, no external requests')
+    print('OK: CSS, scene, views, layout checks, transformations, history, save, reload, export, import, no external requests')

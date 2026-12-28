@@ -1,0 +1,185 @@
+// Layout checks in the model's millimetre / Z-up frame. A group is a union of
+// vertical prisms, never a single box spanning a chair's legs or a chaise's L.
+import { Euler, Matrix4 } from 'three'
+
+const rad = Math.PI / 180
+const EPS = 1e-5
+export const directions = [
+  { x: -1, y: 0, key: '左', arrow: '←' },
+  { x: 1, y: 0, key: '右', arrow: '→' },
+  { x: 0, y: 1, key: '上', arrow: '↑' },
+  { x: 0, y: -1, key: '下', arrow: '↓' }
+]
+
+// Explicit configurations are group-local. Existing v0.1 scenes already
+// describe the folded sofa's centre and the usable sleeping surface.
+export function bedFor(data) {
+  const custom = data.groups.find(g => g.kind === 'furniture' && g.bed)
+  if (custom) return { ...custom.bed, id: custom.id }
+  const f = data.friheten
+  const sofa = data.groups.find(g => g.kind === 'furniture' && /弗瑞顿|FRIHETEN/i.test(g.name))
+  if (!sofa || !f) return null
+  return { id: sofa.id, center: [(f.bedWidth - f.depth)/2, 0],
+    size: [f.bedWidth, f.bedLength], level: f.seatHeight, height: f.height }
+}
+
+// Retain in-plane part rotations. Enclose tilted legs, curved shapes and
+// bevels conservatively in local boxes before applying the furniture yaw.
+function localBox({pos, size, rot = [0,0,0]}) {
+  const [rx,ry,rz] = rot.map(v => v*rad)
+  const m = new Matrix4().makeRotationFromEuler(new Euler(rx,ry,0,'ZYX')).elements
+  const half = [0,1,2].map(i => size.reduce((s,v,j)=>s+Math.abs(m[4*j+i])*v/2,0))
+  return { pos, half, rz }
+}
+
+function worldBox(part, [x,y,z], yaw) {
+  const {pos:[u,v,w], half:[a,b,h], rz} = part
+  const c = Math.cos(yaw), s = Math.sin(yaw)
+  const i = Math.cos(yaw+rz), j = Math.sin(yaw+rz)
+  return {x:x+c*u-s*v, y:y+s*u+c*v, z:z+w, a,b,h, i,j,
+    hx:Math.abs(i)*a+Math.abs(j)*b, hy:Math.abs(j)*a+Math.abs(i)*b}
+}
+
+function bounds(boxes) {
+  const axis = (key,half) => {
+    let lo=Infinity, hi=-Infinity
+    for(const b of boxes) {
+      lo=Math.min(lo,b[key]-b[half])
+      hi=Math.max(hi,b[key]+b[half])
+    }
+    return [(lo+hi)/2,(hi-lo)/2]
+  }
+  const [x,hx]=axis('x','hx'), [y,hy]=axis('y','hy'), [z,h]=axis('z','h')
+  return {x,y,z,hx,hy,h}
+}
+
+function overlaps(a,b) {
+  return Math.abs(a.x-b.x)<a.hx+b.hx-EPS &&
+    Math.abs(a.y-b.y)<a.hy+b.hy-EPS && Math.abs(a.z-b.z)<a.h+b.h-EPS
+}
+
+// Distances t for which A + direction*t overlaps B. Intersect four open
+// intervals (separating axes of both rectangles). Touching is permitted.
+function sweep(a,b,dir) {
+  if(Math.abs(a.z-b.z)>=a.h+b.h-EPS) return null
+  let lo=-Infinity, hi=Infinity
+  for(const r of [a,b]) for(let k=0;k<2;k++) {
+    const i=k ? -r.j : r.i, j=k ? r.i : r.j
+    const d=(b.x-a.x)*i+(b.y-a.y)*j
+    const t=dir.x*i+dir.y*j
+    const span=a.a*Math.abs(a.i*i+a.j*j)+a.b*Math.abs(a.i*j-a.j*i)
+             + b.a*Math.abs(b.i*i+b.j*j)+b.b*Math.abs(b.i*j-b.j*i)
+    if(Math.abs(t)<1e-10) {
+      if(Math.abs(d)>=span-EPS)return null
+    } else {
+      lo=Math.max(lo,d/t-span/Math.abs(t))
+      hi=Math.min(hi,d/t+span/Math.abs(t))
+      if(hi-lo<=EPS)return null
+    }
+  }
+  return {lo,hi}
+}
+
+function hits(a,b) {
+  if(!overlaps(a.bounds,b.bounds))return false
+  for(const p of a.boxes) for(const q of b.boxes) {
+    if(!overlaps(p,q))continue
+    const s=sweep(p,q,directions[1])
+    if(s && s.lo < -EPS && s.hi > EPS)return true
+  }
+  return false
+}
+
+// Model the complement of the main rectangle and optional entry wing.
+// Include gaps without wall meshes, so dragging past a wall still warns.
+function perimeter(room) {
+  const {width:w,length:l,entryEdge:e=w,step,entryEnd}=room
+  const limit=1e8
+  const parts=[]
+  function add(x1,y1,x2,y2) {
+    parts.push(localBox({pos:[(x1+x2)/2,(y1+y2)/2,0],size:[x2-x1,y2-y1,limit]}))
+  }
+  add(-limit,-limit,0,limit)
+  add(e,-limit,limit,limit)
+  add(0,-limit,e,0)
+  add(0,l,e,limit)
+  if(e>w) {
+    add(w,0,e,step)
+    add(w,entryEnd,e,l)
+  }
+  return {id:'@bounds', name:'房间边界', kind:'limit', pos:[0,0,0], yaw:0, parts}
+}
+
+export function spaceChecker(data) {
+  const bed=bedFor(data)
+  const entries=data.groups.filter(g=>['furniture','wall','fixture','ceiling'].includes(g.kind))
+    .map(g=>({...g,parts:g.parts.map(localBox)}))
+  entries.push(perimeter(data.room))
+  if(bed) {
+    entries.push({id:'@bed',name:'沙发床预留区',kind:'bed',
+      parts:[localBox({pos:[...bed.center,bed.height/2],size:[...bed.size,bed.height]})]})
+  }
+  const byId=new Map(entries.map(g=>[g.id,g]))
+  function update(poses,preview=false) {
+    const poseById=new Map(poses.map(p=>[p.id,p]))
+    const entriesNow=entries.filter(g=>g.kind!=='bed'||preview)
+    const conflicts=[]
+    for(const g of entriesNow) {
+      const target=g.kind==='bed'?byId.get(bed.id):g
+      const {pos,yaw=0}=poseById.get(target.id) || target
+      if(g.yaw0===yaw && pos.every((p,i)=>p===g.last[i])) continue
+      g.last=[...pos]
+      g.yaw0=yaw
+      g.boxes=g.parts.map(p=>worldBox(p,pos,yaw*rad))
+      g.bounds=bounds(g.boxes)
+    }
+    const isBody=g=>g.kind==='furniture'||g.kind==='bed'
+    for(let i=0;i<entriesNow.length;i++) {
+      for(let j=i+1;j<entriesNow.length;j++) {
+        const a=entriesNow[i], b=entriesNow[j]
+        if(!isBody(a)&&!isBody(b))continue
+        if(b.kind==='bed'&&a.id===bed.id)continue
+        if(!hits(a,b))continue
+        const pair=[a,b]
+        const isBed=b.kind==='bed'
+        const ids=pair.filter(g=>g.kind==='furniture').map(g=>g.id)
+        if(isBed)ids.push(bed.id)
+        conflicts.push({ids,bed:isBed, names:pair.map(g=>g.name), limit:pair.some(g=>g.kind==='limit')})
+      }
+    }
+    // Report a wall and its exterior boundary only once per item.
+    const issues=conflicts.filter(c=>!c.limit||!conflicts.some(other=>
+      !other.limit&&other.ids.length===1&&other.ids[0]===c.ids[0]&&other.bed===c.bed))
+    function travel(id) {
+      const moving=[byId.get(id)]
+      if(preview && id===bed?.id)moving.push(byId.get('@bed'))
+      const rest=entriesNow.filter(g=>!moving.includes(g))
+      return directions.map(dir=>{
+        let free=Infinity, exit=0, blocker='', blockerId
+        for(const m of moving)for(const g of rest) {
+          if(dir.x ? Math.abs(m.bounds.y-g.bounds.y)>=m.bounds.hy+g.bounds.hy :
+                     Math.abs(m.bounds.x-g.bounds.x)>=m.bounds.hx+g.bounds.hx)continue
+          for(const p of m.boxes)for(const q of g.boxes) {
+            if(dir.x ? Math.abs(p.y-q.y)>=p.hy+q.hy : Math.abs(p.x-q.x)>=p.hx+q.hx)continue
+            const s=sweep(p,q,dir)
+            if(!s || s.hi<=EPS)continue
+            if(s.lo < -EPS)exit=Math.max(exit,s.hi)
+            else if(s.lo<free) {free=Math.max(0,s.lo);blocker=g.name;blockerId=g.id}
+          }
+        }
+        return {...dir,free,exit,blocker,blockerId}
+      })
+    }
+    return {issues,travel}
+  }
+  return {bed,update}
+}
+
+// Only propose straight shifts which clear every starting overlap, without
+// crossing a new obstacle. Keep 20 mm beyond the overlap, round up to 10 mm.
+export function suggestion(travel) {
+  return travel.filter(d=>d.exit>0)
+    .map(d=>({...d,mm:Math.ceil((d.exit+20-EPS)/10)*10}))
+    .filter(d=>d.mm <= Math.min(d.free,3000))
+    .sort((a,b)=>a.mm-b.mm)[0]
+}

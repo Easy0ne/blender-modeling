@@ -10,7 +10,7 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.2</span>
   <div class="spacer"></div>
   <button title="撤销 (Ctrl/⌘ Z)" id="undo" disabled><i data-lucide="undo-2"></i></button>
   <button title="重做 (Ctrl/⌘ Shift Z)" id="redo" disabled><i data-lucide="redo-2"></i></button>
@@ -28,6 +28,7 @@
     <div class="tools tray">
       <button id="walls" title="墙体模式"><i data-lucide="panels-top-left"></i><span></span></button>
       <button id="ceiling" title="显示或隐藏天花板"><i data-lucide="panel-top"></i>顶面</button>
+      <button id="bed" hidden aria-pressed="false" title="预览沙发床的占地，再点关闭"><i data-lucide="bed-double"></i>沙发床</button>
       <button id="ruler" title="点击两个可见表面测直线距离"><i data-lucide="ruler"></i>量距</button>
     </div>
     <div class="zoom tray">
@@ -35,6 +36,12 @@
       <button title="缩小" id="minus"><i data-lucide="minus"></i></button>
       <button title="恢复当前视角" id="fit"><i data-lucide="scan"></i></button>
     </div>
+    <section id="check" hidden>
+      <div class="checkRow"><span id="checkTitle"></span><button id="nextIssue" title="下一处重叠"></button></div>
+      <strong id="checkText" aria-live="polite"></strong>
+      <small id="checkTip"></small>
+      <button hidden id="resolve"></button>
+    </section>
     <div id="hint"></div>
     <output id="distance" hidden></output>
     <div id="notice" role="status" hidden></div>
@@ -43,7 +50,7 @@
   <aside>
     <button id="toggle" title="展开或收起家具面板"><i data-lucide="chevron-up"></i></button>
     <div class="pad">
-      <div class="eyebrow"><span id="label">空间概览</span><button id="clear" hidden title="取消选择"><i data-lucide="x"></i></button></div>
+      <div class="eyebrow"><span id="label">空间概览</span><span id="report"></span><button id="clear" hidden title="取消选择"><i data-lucide="x"></i></button></div>
       <h2 id="title">客厅与玄关</h2>
       <div id="dimensions"></div>
       <p id="note">净宽为实测值，纵深按地砖估算。家具位置仍需复尺。</p>
@@ -58,6 +65,10 @@
           <button id="cw" title="顺时针旋转"><i data-lucide="rotate-cw"></i>90°</button>
           <button id="restore" title="只恢复选中家具">归位</button>
         </div>
+        <section id="range" hidden>
+          <div>四向可移距离 <span>俯视方向 · mm</span></div>
+          <div id="steps"></div>
+        </section>
       </div>
     </div>
     <h3>可移动家具 <span id="count"></span></h3>
