@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 3, 0),
+    "version": (0, 4, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -13,6 +13,7 @@ from math import degrees, isfinite, radians
 from pathlib import Path
 
 import bpy
+from mathutils import Matrix, Vector
 from bpy.props import StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
@@ -21,52 +22,122 @@ def furniture(scene):
     return [o for o in scene.objects if o.get("home_kind") == "furniture"]
 
 
+def editable(scene):
+    return furniture(scene) + [o for o in scene.objects if o.get("home_kind") in ("prop", "joint")]
+
+
+def joint_pose(o, amount):
+    x, y, z, yaw = o["home_base"]
+    dx, dy, swing, tilt = o["home_motion"]
+    return [x+dx*amount, y+dy*amount, z, yaw+swing*amount, tilt*amount]
+
+
+def open_amount(o):
+    x, y, _, yaw = o["home_base"]
+    changes = [o.location.x*1000-x, o.location.y*1000-y, degrees(o.rotation_euler.z)-yaw, degrees(o.rotation_euler.x)]
+    value = next(d/limit for d, limit in zip(changes, o["home_motion"]) if limit)
+    if not -.00001 <= value <= 1.00001:
+        raise ValueError(f"{o.name} 超出开合范围")
+    return round(min(1, max(0, value)), 6)
+
+
+def pose_row(o, base=False):
+    kind = o["home_kind"]
+    row = {"id": o["home_id"]}
+    if kind == "joint":
+        row["open"] = 0 if base else open_amount(o)
+    else:
+        if base:
+            x, y, z, yaw = o["home_base"]
+            row.update(pos=[x,y,z], yaw=yaw)
+        else:
+            row.update(pos=[round(v*1000, 3) for v in o.location], yaw=round(degrees(o.rotation_euler.z), 5))
+        if kind == "prop":
+            row["parent"] = (o.get("home_mount") or None) if base else (o.parent["home_id"] if o.parent else None)
+    return row
+
+
 def snapshot(scene):
-    items = furniture(scene)
+    items = editable(scene)
     if not items or len(items) != len({o["home_id"] for o in items}):
-        raise ValueError("家具编号重复或场景为空。请先恢复原有的家具清单。")
+        raise ValueError("物品编号重复或场景为空，请先恢复原有的物品清单。")
     for o in items:
-        if (o.parent or o.constraints or o.animation_data or not o.is_editable or any(abs(k - 1) > .00001 for k in o.scale)
-                or o.rotation_mode != "XYZ" or abs(o.rotation_euler.x) > .00001
-                or abs(o.rotation_euler.y) > .00001):
+        kind = o["home_kind"]
+        parent = o.parent
+        if (o.constraints or o.animation_data or not o.is_editable or any(abs(k-1) > .00001 for k in o.scale)
+                or o.rotation_mode != "XYZ" or abs(o.rotation_euler.y) > .00001
+                or kind != "joint" and abs(o.rotation_euler.x) > .00001
+                or parent and o.matrix_parent_inverse != Matrix.Identity(4)
+                or kind == "furniture" and parent
+                or kind == "prop" and parent and (o.get('home_floor_only') or not parent.get("home_surface"))
+                or kind == "joint" and (not parent or parent.get("home_id") != o["home_mount"])):
             raise ValueError(f"{o.name} 有约束、动画或变换设置不兼容。请用可编辑副本试摆。")
+        if kind == 'joint':
+            actual = [v*1000 for v in o.location] + [degrees(o.rotation_euler.z),degrees(o.rotation_euler.x)]
+            if any(abs(a-b) > .01 for a,b in zip(actual, joint_pose(o, open_amount(o)))):
+                raise ValueError(f"{o.name} 已偏离开合轨道")
     return {
-        "version": 1, "units": "mm", "scene": scene["geometry_sha256"][:16],
-        "groups": [{"id": o["home_id"],
-                    "pos": [round(v * 1000, 3) for v in o.location],
-                    "yaw": round(degrees(o.rotation_euler.z), 5)} for o in items]
+        "version": 2 if any(o["home_kind"] != "furniture" for o in items) else 1,
+        "units": "mm", "scene": scene["geometry_sha256"][:16],
+        "groups": [pose_row(o) for o in items]
     }
 
 
 def set_pose(o, pose):
     o.location = tuple(v * .001 for v in pose[:3])
     o.rotation_euler.z = radians(pose[3])
+    if len(pose) == 5:
+        o.rotation_euler.x = radians(pose[4])
 
 
 def load_layout(scene, layout):
-    """Validate the entire document before moving any object."""
+    """Validate all poses and one-level links before changing the scene."""
     current = snapshot(scene)
-    if not isinstance(layout, dict) or any(layout.get(k) != current[k] for k in ("version", "units", "scene")):
-        raise ValueError("布局的版本、单位或场景指纹不符，请使用同一版导出的布局。")
-    items = {o["home_id"]: o for o in furniture(scene)}
+    if not isinstance(layout, dict) or layout.get("units") != "mm":
+        raise ValueError("布局单位无效")
+    items = {o["home_id"]: o for o in editable(scene)}
     rows = layout.get("groups")
-    if not isinstance(rows, list) or len(rows) != len(items):
-        raise ValueError("家具清单不完整")
+    if not isinstance(rows, list):
+        raise ValueError("物品清单不完整")
+    if layout.get("version") == 1 and layout.get("scene") in json.loads(scene.get("home_previous","[]")):
+        rows = rows + [pose_row(o, True) for o in items.values() if o["home_kind"] != "furniture"]
+    elif any(layout.get(k) != current[k] for k in ("version","scene")):
+        raise ValueError("布局版本或场景不符，请使用匹配的布局。")
+    if len(rows) != len(items):
+        raise ValueError("物品清单不完整")
     poses = {}
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("布局条目无效")
-        key, pos = row.get("id"), row.get("pos")
+        key = row.get("id")
         if not isinstance(key, str) or key in poses or key not in items:
             raise ValueError("物品编号不符")
-        if not isinstance(pos, list) or len(pos) != 3:
-            raise ValueError("位置格式错误")
-        vals = [*pos, row.get("yaw")]
-        if any(type(v) not in (int, float) or abs(v) >= 1e6 or not isfinite(v) for v in vals):
-            raise ValueError("位置或角度无效")
-        poses[key] = vals
-    for key, pose in poses.items():
-        set_pose(items[key], pose)
+        o = items[key]
+        mount = None
+        if o["home_kind"] == "joint":
+            value = row.get("open")
+            if type(value) not in (int,float) or not 0 <= value <= 1:
+                raise ValueError("开合范围无效")
+            vals = joint_pose(o, value)
+        else:
+            pos = row.get("pos")
+            if not isinstance(pos, list) or len(pos) != 3:
+                raise ValueError("位置格式错误")
+            vals = [*pos, row.get("yaw")]
+            if any(type(v) not in (int, float) or abs(v) >= 1e6 or not isfinite(v) for v in vals):
+                raise ValueError("位置或角度无效")
+            if o["home_kind"] == "prop" and row.get("parent", False) is not None:
+                target = row.get("parent")
+                mount = items.get(target) if isinstance(target, str) else None
+                if not mount or not mount.get("home_surface") or o.get("home_floor_only"):
+                    raise ValueError("物品关联无效")
+        poses[key] = (vals, mount)
+    for key, (vals, mount) in poses.items():
+        obj = items[key]
+        if obj["home_kind"] == "prop":
+            obj.parent = mount
+            obj.matrix_parent_inverse.identity()
+        set_pose(obj, vals)
 
 
 def shared_path(scene):
@@ -80,9 +151,13 @@ def unchanged(scene, current):
     """Only follow a save on top of the as-built layout or our last applied pose."""
     if scene.get("home_received"):
         return json.loads(scene["home_received"]) == current
-    base = {o["home_id"]: o["home_base"] for o in furniture(scene)}
-    return all(abs(value - expected) < .01 for row in current["groups"]
-               for value, expected in zip([*row["pos"], row["yaw"]], base[row["id"]]))
+    for o, row in zip(editable(scene), current["groups"]):
+        base = pose_row(o, True)
+        if row.get("parent") != base.get("parent") or row.get("open", 0) != 0:
+            return False
+        if "pos" in row and any(abs(a-b) >= .01 for a,b in zip(row["pos"]+[row["yaw"]], base["pos"]+[base["yaw"]])):
+            return False
+    return True
 
 
 def receive(scene, path, manual=False):
@@ -227,7 +302,8 @@ class HOME_OT_action(bpy.types.Operator):
         cmd = self.action
         s = context.scene
         if cmd in ("wall", "ceiling"):
-            objects = [o for o in s.objects if o.get("home_kind") == cmd]
+            objects = [o for o in s.objects if o.get("home_kind") == cmd or
+                       cmd == 'wall' and o.get('home_kind') == 'joint' and o.parent and o.parent.get('home_kind') == 'wall']
             hide = any(not o.hide_get() for o in objects)
             for o in objects:
                 o.hide_set(hide)
@@ -252,8 +328,11 @@ class HOME_OT_action(bpy.types.Operator):
             bpy.ops.view3d.view_axis(type='TOP', align_active=False)
             context.space_data.region_3d.view_perspective = 'ORTHO'
         elif cmd == 'reset':
-            for o in furniture(s):
-                set_pose(o, o['home_base'])
+            try:
+                load_layout(s, {**snapshot(s), "groups": [pose_row(o, True) for o in editable(s)]})
+            except (ValueError, KeyError) as exc:
+                self.report({'ERROR'}, str(exc))
+                return {'CANCELLED'}
         else:
             o = context.active_object
             if not o or o.get("home_kind") != "furniture":
@@ -262,6 +341,50 @@ class HOME_OT_action(bpy.types.Operator):
                 set_pose(o, o["home_base"])
             elif cmd in ("left", "right"):
                 o.rotation_euler.z += radians(90 if cmd == 'left' else -90)
+        return {'FINISHED'}
+
+
+class HOME_OT_detail(bpy.types.Operator):
+    bl_idname = "home.detail"
+    bl_label = "物品取放与开合"
+    bl_options = {'UNDO'}
+    action: StringProperty()
+    target: StringProperty()
+
+    def execute(self, context):
+        o = context.active_object
+        if not o or o.get('home_kind') not in ('prop', 'joint'):
+            return {'CANCELLED'}
+        if o['home_kind'] == 'joint':
+            if self.action not in ('0','0.25','0.5','0.75','1'):
+                return {'CANCELLED'}
+            set_pose(o, joint_pose(o, float(self.action)))
+        elif self.action == 'restore':
+            o.parent = next((p for p in furniture(context.scene) if p['home_id'] == o.get('home_mount')), None)
+            o.matrix_parent_inverse.identity()
+            set_pose(o, o['home_base'])
+        elif self.action == 'detach':
+            world = o.matrix_world.copy()
+            o.parent = None
+            o.matrix_parent_inverse.identity()
+            o.matrix_world = world
+        elif self.action == 'link' and not o.get('home_floor_only'):
+            owner = next((p for p in furniture(context.scene) if p['home_id'] == self.target), None)
+            if not owner or not owner.get('home_surface'):
+                return {'CANCELLED'}
+            local = owner.matrix_world.inverted() @ o.matrix_world
+            w,d,h = owner['home_surface']
+            # Keep the horizontal position and angle on the chosen surface.
+            if any(abs(p.x) > w*.0005+.00001 or abs(p.y) > d*.0005+.00001
+                   for p in (local @ Vector(v) for v in o.bound_box)):
+                self.report({'WARNING'}, "请先在俯视图中把物品移到目标台面范围内")
+                return {'CANCELLED'}
+            local.translation.z = h*.001
+            o.parent = owner
+            o.matrix_parent_inverse.identity()
+            o.matrix_basis = local
+        else:
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
@@ -295,9 +418,36 @@ class HOME_PT_layout(bpy.types.Panel):
             row = layout.row(align=True)
             for key,title in cmds:
                 row.operator("home.action", text=title).action = key
+        if scene.get('home_details'):
+            row = layout.row(align=True)
+            for key,title in (("cam05","茶几"),("cam06","电视柜"),("cam07","玄关")):
+                row.operator("home.action",text=title).action = key
         box = layout.box()
         o = context.active_object
-        if o and o.get("home_kind") == "furniture":
+        if o and o.get('home_kind') == 'joint':
+            box.label(text=o.name)
+            box.label(text=o['依据'])
+            try:
+                box.label(text=f'当前开启 {open_amount(o)*100:.0f}%')
+            except ValueError:
+                box.label(text='超出开合范围，请选择下方开度', icon='ERROR')
+            row = box.row(align=True)
+            for k in ('0','0.25','0.5','0.75','1'):
+                row.operator('home.detail',text=f'{int(float(k)*100)}%').action = k
+        elif o and o.get('home_kind') == 'prop':
+            box.label(text=o.name)
+            box.label(text='跟随 · '+o.parent.name if o.parent else '独立物品')
+            if o.parent:
+                box.operator("home.detail",text="原地解除跟随").action='detach'
+            elif not o.get('home_floor_only'):
+                box.label(text='俯视移到台面上方，再选台面')
+                for owner in furniture(scene):
+                    if owner.get('home_surface'):
+                        btn = box.operator("home.detail",text='放到 '+owner.name)
+                        btn.action='link'
+                        btn.target=owner['home_id']
+            box.operator("home.detail",text="放回原处").action='restore'
+        elif o and o.get("home_kind") == "furniture":
             box.label(text=o.name)
             box.label(text=" × ".join(str(round(i*1000)) for i in o.dimensions)+" mm")
             x, y, z, angle = o["home_base"]
@@ -311,14 +461,14 @@ class HOME_PT_layout(bpy.types.Panel):
             for key,title in (("left","左转"),("right","右转"),("origin","归位")):
                 row.operator("home.action", text=title).action = key
         else:
-            box.label(text="选中家具以调整位置")
+            box.label(text="点选家具、物品或门窗抽屉")
         row = layout.row(align=True)
         row.operator("home.import_layout")
         row.operator("home.export_layout")
         layout.operator("home.action", text="恢复原始布局").action = 'reset'
 
 
-classes = (HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
+classes = (HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
 
 
 def register():

@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 
 web = Path(__file__).resolve().parent
-pack = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else web.parent/'private/v03'
+pack = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else web.parent/'private/v04'
 blender = web.parent/'blender'
 
 
@@ -24,11 +24,23 @@ def test_save(url, home):
         tab.on('pageerror', lambda e: errors.append(str(e)))
         tab.set_default_timeout(60000)
         tab.goto(url)
-        tab.locator('#list button').first.click()
+        tab.locator('#list button:visible').first.click()
         field = tab.locator('#px')
         value = int(field.input_value()) + 110
         field.fill(str(value))
         field.blur()
+        groups = json.loads(tab.locator('#data').text_content())['groups']
+        props = [g for g in groups if g['kind'] == 'prop']
+        linked = next((i for i, g in enumerate(props) if g.get('parent')), None)
+        joint = next((g for g in groups if g['kind'] == 'joint'), None)
+        if linked is not None:
+            tab.click('[data-kind=prop]')
+            tab.locator('#list button:visible').nth(linked).click()
+            tab.click('#detach')
+        if joint:
+            tab.click('[data-kind=joint]')
+            tab.locator('#list button:visible').first.click()
+            tab.click('[data-open=".5"]')
         tab.click('#save')
         tab.fill('#name', 'test')
         assert not list(home.rglob('latest.json'))
@@ -38,10 +50,25 @@ def test_save(url, home):
         original = file.read_bytes()
         doc = json.loads(original)
         assert doc['name'] == 'test' and doc['groups'][0]['pos'][0] == value
+        by_id = {g['id']: g for g in doc['groups']}
+        if linked is not None:
+            assert by_id[props[linked]['id']]['parent'] is None
+        if joint:
+            assert by_id[joint['id']]['open'] == .5
         tab.click('#undo')
         assert file.read_bytes() == original
         tab.reload()
-        tab.locator('#list button').first.click()
+        if linked is not None:
+            tab.click('[data-kind=prop]')
+            tab.locator('#list button:visible').nth(linked).click()
+            assert tab.is_disabled('#detach')
+        if joint:
+            tab.click('[data-kind=joint]')
+            tab.locator('#list button:visible').first.click()
+            assert tab.input_value('#openAmount') == '50'
+        if linked is not None or joint:
+            tab.click('[data-kind=furniture]')
+        tab.locator('#list button:visible').first.click()
         assert int(field.input_value()) == value
         tab.click('#plans')
         tab.click('#baseline')

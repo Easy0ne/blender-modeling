@@ -154,7 +154,16 @@ def mesh_group(group, col):
     o['home_kind']=group['kind']
     o['home_base']=[float(n) for n in (*group['pos'],group['yaw'])]
     o['依据']=group['source']
-    if group['kind']=='furniture':
+    if 'surface' in group:
+        o['home_surface']=group['surface']
+    if group['kind'] in ('joint','prop'):
+        o['home_mount']=group['parent'] or ''
+        if group.get('floorOnly'):o['home_floor_only']=True
+    if group['kind']=='joint':
+        o['home_motion']=group['motion']
+        o.lock_location=(True,True,True)
+        o.lock_rotation=(True,True,True)
+    elif group['kind'] in ('furniture','prop'):
         o.lock_location[2]=True
         o.lock_rotation=(True,True,False)
     else:
@@ -254,11 +263,19 @@ def main():
     arch=collection('01  墙体与地面')
     roof=collection('02  顶面 · 默认隐藏 / 渲染可见')
     items=collection('03  可移动家具')
+    props=collection('05  独立物品')
+    joints=collection('06  门窗与抽屉')
+    objects={}
+    s['home_previous']=json.dumps(data.get('previous',[]))
+    s['home_details']=len(data['views'])>=7
     for group in data['groups']:
-        col={'ceiling':roof,'furniture':items}.get(group['kind'],arch)
-        obj=mesh_group(group,col)
+        col={'ceiling':roof,'furniture':items,'prop':props,'joint':joints}.get(group['kind'],arch)
+        obj=objects[group['id']]=mesh_group(group,col)
         if group['id']=='LR01':
             for k,v in data['friheten'].items():obj[k+' (mm)']=v
+    for obj in objects.values():
+        if obj.get('home_mount'):
+            obj.parent=objects[obj['home_mount']]
     if opts.scan:add_scan(opts.scan,data['scanOffset'])
     setup_lighting(s,data,collection('04  相机与照明'))
     bpy.context.view_layer.update()
@@ -282,7 +299,7 @@ def main():
     note=bpy.data.texts.new("起步说明.txt")
     note.write("俯视图中点选整件家具，G 移动，R 旋转。Z 高度默认锁定。另存副本试摆。\n"
                "顶面仅在视图中隐藏，渲染时自动显示。F12 从活动相机渲染。\n"
-               "请安装 v0.3 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
+               "请安装 v0.4 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
     bpy.ops.wm.save_as_mainfile(filepath=str(opts.output.resolve()),compress=True)
 if __name__=='__main__':
     main()

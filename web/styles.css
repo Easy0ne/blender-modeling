@@ -83,7 +83,7 @@ dialog::backdrop{background:#17262044}
  .pad{padding:9px 14px;min-height:69px}
  aside:not(.expanded) .pad{cursor:pointer}
  aside:not(.expanded) .eyebrow{padding-right:36px}
- aside:not(.expanded) .pad>*:not(.eyebrow):not(h2){display:none}
+ aside:not(.expanded) .pad>*:not(.eyebrow):not(.headline){display:none}
  aside h2{font-size:17px;margin:3px 0 6px}
  aside.expanded{height:auto;max-height:52vh;overflow:auto}
  aside.expanded .eyebrow{padding-right:36px}
@@ -164,3 +164,26 @@ dialog::backdrop{background:#17262044}
 #other{display:block;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
 #difference{color:var(--muted);font-size:12px}
 @media(max-width:720px){#difference{display:none}#other{max-width:33vw}}
+
+.headline,#categories,#jointEdit label{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.headline h2{font-size:18px}
+#focus{color:var(--accent);min-width:62px;flex-shrink:0;font-size:12px;padding:0 4px}
+#categories{padding:10px 14px;flex-shrink:0}
+#categories button{flex:1}
+#surface{min-width:0;flex:2;border:1px solid var(--rule);border-radius:9px;background:white;font:inherit;color:inherit}
+#propEdit,#jointEdit{margin-top:11px;border-top:1px solid var(--rule);padding-top:12px;font-size:12px;color:var(--accent)}
+#propEdit .actions,#jointEdit .actions{margin-top:6px}
+#openAmount{padding:5px 0;accent-color:var(--accent)}
+#edit .actions button{font-size:12px}
+#edit .actions button:last-child{padding:0 6px}
+#list{min-height:95px}
+aside{overflow-y:auto}
+@media(max-width:720px){
+ aside:not(.expanded){overflow:hidden}
+ aside:not(.expanded) #focus{display:none}
+ .tools button{min-height:38px}
+ .inspecting .tools{max-height:calc(100% - 230px)}
+ main:has(aside.expanded) .tools{max-height:calc(100% - 80px)}
+ main:has(aside.expanded) #hint{display:none}
+ .headline h2{font-size:16px}
+}

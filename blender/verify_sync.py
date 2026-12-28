@@ -22,6 +22,10 @@ received = panel.snapshot(scene)
 assert received != original
 for row in received["groups"]:
     saved = next(g for g in doc["groups"] if g["id"] == row["id"])
+    if 'open' in row:
+        assert abs(row['open']-saved['open']) < .00001
+        continue
+    assert row.get('parent') == saved.get('parent')
     assert all(abs(a-b) < .01 for a,b in zip(row["pos"]+[row["yaw"]], saved["pos"]+[saved["yaw"]]))
 assert panel.unchanged(scene, received)
 bpy.ops.home.sync(action='previous')

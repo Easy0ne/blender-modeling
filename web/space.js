@@ -1,3 +1,4 @@
+import {motion,toWorld} from './layout.mjs'
 // Layout checks in the model's millimetre / Z-up frame. A group is a union of
 // vertical prisms, never a single box spanning a chair's legs or a chaise's L.
 import { Euler, Matrix4 } from 'three'
@@ -110,9 +111,19 @@ function perimeter(room) {
   return {id:'@bounds', name:'房间边界', kind:'limit', pos:[0,0,0], yaw:0, parts}
 }
 
+// Conservatively enclose an X-tilted sash, including its off-centre hinge.
+function tilted(parts,angle) {
+  const c=Math.cos(angle),s=Math.sin(angle)
+  return parts.map(({pos:[x,y,z],half:[a,b,h],rz})=>{
+    const u=Math.abs(Math.cos(rz)),v=Math.abs(Math.sin(rz))
+    const depth=v*a+u*b
+    return {pos:[x,c*y-s*z,s*y+c*z],rz:0,half:[u*a+v*b,Math.abs(c)*depth+Math.abs(s)*h,Math.abs(s)*depth+Math.abs(c)*h]}
+  })
+}
+
 export function spaceChecker(data) {
   const bed=bedFor(data)
-  const entries=data.groups.filter(g=>['furniture','wall','fixture','ceiling'].includes(g.kind))
+  const entries=data.groups.filter(g=>['furniture','wall','fixture','ceiling','prop','joint'].includes(g.kind))
     .map(g=>({...g,parts:g.parts.map(localBox)}))
   entries.push(perimeter(data.room))
   if(bed) {
@@ -126,32 +137,42 @@ export function spaceChecker(data) {
     const conflicts=[]
     for(const g of entriesNow) {
       const target=g.kind==='bed'?byId.get(bed.id):g
-      const {pos,yaw=0}=poseById.get(target.id) || target
-      if(g.yaw0===yaw && pos.every((p,i)=>p===g.last[i])) continue
+      const local=poseById.get(target.id) || target
+      g.mount=g.kind==='joint'?g.parent:g.kind==='prop'?local.parent:null
+      const owner=poseById.get(g.mount) || byId.get(g.mount)
+      const joint=g.kind==='joint'
+      const {pos,yaw=0,pitch=0}=toWorld(joint?motion(g,local.open??0):local,owner)
+      if(g.pitch0===pitch && g.yaw0===yaw && pos.every((p,i)=>p===g.last[i])) continue
       g.last=[...pos]
       g.yaw0=yaw
-      g.boxes=g.parts.map(p=>worldBox(p,pos,yaw*rad))
+      g.pitch0=pitch
+      const parts=pitch?tilted(g.parts,pitch*rad):g.parts
+      g.boxes=parts.map(p=>worldBox(p,pos,yaw*rad))
       g.bounds=bounds(g.boxes)
     }
-    const isBody=g=>g.kind==='furniture'||g.kind==='bed'
+    const isBody=g=>['furniture','prop','bed'].includes(g.kind)||
+      (g.kind==='joint'&&byId.get(g.mount)?.kind==='furniture')
     for(let i=0;i<entriesNow.length;i++) {
       for(let j=i+1;j<entriesNow.length;j++) {
         const a=entriesNow[i], b=entriesNow[j]
         if(!isBody(a)&&!isBody(b))continue
         if(b.kind==='bed'&&a.id===bed.id)continue
+        if(a.kind==='joint'&&a.mount===b.id||b.kind==='joint'&&b.mount===a.id)continue
+        if(a.kind==='joint'&&b.kind==='joint'&&a.mount===b.mount)continue
         if(!hits(a,b))continue
         const pair=[a,b]
         const isBed=b.kind==='bed'
-        const ids=pair.filter(g=>g.kind==='furniture').map(g=>g.id)
+        const ids=pair.filter(g=>isBody(g)&&g.kind!=='bed').map(g=>g.id)
         if(isBed)ids.push(bed.id)
         conflicts.push({ids,bed:isBed, names:pair.map(g=>g.name), limit:pair.some(g=>g.kind==='limit')})
       }
     }
     // Report a wall and its exterior boundary only once per item.
-    const issues=conflicts.filter(c=>!c.limit||!conflicts.some(other=>
+    const issues=conflicts.filter(c=>!(c.bed&&conflicts.some(other=>
+      other.bed&&other.ids[0]===byId.get(c.ids[0]).mount))).filter(c=>!c.limit||!conflicts.some(other=>
       !other.limit&&other.ids.length===1&&other.ids[0]===c.ids[0]&&other.bed===c.bed))
     function travel(id) {
-      const moving=[byId.get(id)]
+      const moving=[byId.get(id),...entriesNow.filter(g=>g.mount===id)]
       if(preview && id===bed?.id)moving.push(byId.get('@bed'))
       const rest=entriesNow.filter(g=>!moving.includes(g))
       return directions.map(dir=>{
@@ -170,8 +191,13 @@ export function spaceChecker(data) {
         return {...dir,free,exit,blocker,blockerId}
       })
     }
+    function free(id,pose) {
+      const boxes=byId.get(id).parts.map(p=>worldBox(p,pose.pos,pose.yaw*rad))
+      const proposed={boxes,bounds:bounds(boxes)}
+      return !entriesNow.some(g=>g.id!==id&&hits(g,proposed))
+    }
     const map=diameter=>clearances(data.room,entriesNow.flatMap(g=>g.boxes),diameter)
-    return {issues,travel,map}
+    return {issues,travel,map,free}
   }
   return {bed,update}
 }

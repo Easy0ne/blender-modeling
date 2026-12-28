@@ -10,7 +10,7 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.3</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.4</span>
   <div class="spacer"></div>
   <span id="connection" hidden role="status"></span>
   <button title="撤销 (Ctrl/⌘ Z)" id="undo" disabled><i data-lucide="undo-2"></i></button>
@@ -68,9 +68,21 @@
     <button id="toggle" title="展开或收起家具面板"><i data-lucide="chevron-up"></i></button>
     <div class="pad">
       <div class="eyebrow"><span id="label">空间概览</span><span id="report"></span><button id="clear" hidden title="取消选择"><i data-lucide="x"></i></button></div>
-      <h2 id="title">客厅与玄关</h2>
+      <div class="headline"><h2 id="title">客厅与玄关</h2><button id="focus" hidden title="拉近查看"><i data-lucide="scan"></i>近看</button></div>
       <div id="dimensions"></div>
       <p id="note">净宽为实测值，纵深按地砖估算。家具位置仍需复尺。</p>
+      <section id="jointEdit" hidden>
+        <label for="openAmount">开启程度 <strong id="opening"></strong></label>
+        <input type="range" min="0" max="100" value="0" id="openAmount">
+        <div class="actions"><button data-open="0">关闭</button><button data-open=".5">半开</button><button data-open="1">全开</button></div>
+      </section>
+      <section id="propEdit" hidden>
+        <strong id="propStatus"></strong>
+        <div id="supports">
+          <div class="actions"><select id="surface" aria-label="目标台面"><option value="">地面</option></select><button class="solid" id="put">放到这里</button></div>
+          <div class="actions"><button id="detach">解除跟随</button><button id="propHome">放回原处</button></div>
+        </div>
+      </section>
       <div id="edit" hidden>
         <div class="inputs">
           <label>X · 毫米<input type="number" step="10" id="px"></label>
@@ -88,7 +100,12 @@
         </section>
       </div>
     </div>
-    <h3>可移动家具 <span id="count"></span></h3>
+    <nav id="categories" aria-label="选择类别">
+      <button data-kind="furniture" class="active">家具</button>
+      <button data-kind="prop">物品</button>
+      <button data-kind="joint">开合</button>
+      <span id="count"></span>
+    </nav>
     <div id="list"></div>
     <div class="bottom"><button id="reset"><i data-lucide="history"></i>恢复原始布局</button></div>
   </aside>

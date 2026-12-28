@@ -1,3 +1,4 @@
+import {sourceFile} from './source.js'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { createHash } from 'node:crypto'
@@ -5,9 +6,11 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 const root = fileURLToPath(new URL('.', import.meta.url))
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [source = '../private/v01/scene.json', destination = '../private/v03/home.html'] = process.argv.slice(2)
+  const [input, destination = '../private/v04/home.html'] = process.argv.slice(2)
+  const scene=await sourceFile(input)
+  if(!scene)throw Error('请先放好私人场景 scene.json，示例可用 npm start 打开')
+  const {data,path:source}=scene
   if (path.resolve(source) === path.resolve(destination)) throw new Error('请另选输出文件')
-  const data = await readFile(source, 'utf8')
   await mkdir(path.dirname(path.resolve(destination)), {recursive:true})
   await writeFile(destination, await renderPage(data))
   console.log(destination)

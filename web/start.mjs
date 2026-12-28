@@ -1,3 +1,4 @@
+import {layoutSchema} from './layout.mjs'
 // The release bundle runs this file next to home.html with stock Node.js.
 import { createServer } from 'node:http'
 import { readFile, mkdir, rename, writeFile, unlink } from 'node:fs/promises'
@@ -8,30 +9,21 @@ import path from 'node:path'
 
 const limit=256*1024
 
-function validate(doc, key, ids) {
-  if (!doc || doc.version!==1 || doc.units!=='mm' || doc.scene!==key ||
-      typeof doc.name!=='string' || !doc.name.trim() || doc.name.length>36 ||
-      !Array.isArray(doc.groups) || doc.groups.length!==ids.size) throw Error('无效方案')
-  const remaining=new Set(ids)
-  const groups=doc.groups.map(({id,pos,yaw})=>{
-    if(!remaining.delete(id) || !Array.isArray(pos) || pos.length!==3 ||
-       ![...pos,yaw].every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)) throw Error('无效家具')
-    return {id,pos,yaw}
-  })
-  return {version:1,units:'mm',scene:key,name:doc.name.trim(),groups}
-}
-
 export function layoutServer(html, root=path.join(homedir(),'.blender-modeling')) {
   const [,key,raw]=html.match(/<script type="application\/json" id="data" data-key="([a-f0-9]{16})">([\s\S]*?)<\/script>/)
   const data=JSON.parse(raw)
-  const ids=new Set(data.groups.filter(g=>g.kind==='furniture').map(g=>g.id))
+  const schema=layoutSchema(data,key)
+  function validate(doc) {
+    if(typeof doc.name!=='string'||!doc.name.trim()||doc.name.length>36)throw Error('无效方案')
+    return {version:schema.version,units:'mm',scene:key,name:doc.name.trim(),groups:schema.read(doc)}
+  }
   const dir=path.join(root,key)
   const file=path.join(dir,'latest.json')
   async function latest() {
     try {
       const doc=JSON.parse(await readFile(file,'utf8'))
       if(typeof doc.revision!=='string'||!doc.revision)throw Error('无效版本')
-      return {...validate(doc,key,ids),revision:doc.revision}
+      return {...validate(doc),revision:doc.revision}
     } catch(e) {
       if(e.code==='ENOENT')return null
       throw e
@@ -80,7 +72,7 @@ export function layoutServer(html, root=path.join(homedir(),'.blender-modeling')
         chunks.push(chunk)
       }
       const input=JSON.parse(Buffer.concat(chunks).toString())
-      doc=validate(input,key,ids)
+      doc=validate(input)
       base=input.base
     } catch {return reply(400)}
     try {
@@ -98,7 +90,8 @@ export function start(html) {
   if(!Number.isInteger(port)||port<1||port>65535)throw Error('PORT 应在 1 到 65535 之间')
   const server=layoutServer(html)
   server.on('error',err=>{
-    console.error(err.code==='EADDRINUSE'?'端口已占用，可尝试 PORT=5174 npm start':err.message)
+    const command=process.argv[1]===fileURLToPath(import.meta.url)?'node start.mjs':'npm start'
+    console.error(err.code==='EADDRINUSE'?`端口已占用，可尝试 PORT=${port===5174?5175:5174} ${command}`:err.message)
     process.exitCode=1
   })
   server.listen(port,'127.0.0.1',()=>console.log('打开 http://127.0.0.1:'+port+'  按 Ctrl+C 停止'))

@@ -34,6 +34,26 @@ function noiseMap() {
   tex.repeat.set(3,3)
   return tex
 }
+// Periodic wood grain and stone mottling. Shared mipmapped textures keep
+// material detail independent of mesh complexity and require no downloads.
+function grainMap(wood) {
+  const size=256, pixels=new Uint8Array(size*size*4)
+  const {sin,cos,PI}=Math
+  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+    const u=i*2*PI/size,v=j*2*PI/size
+    const band=sin(u*3+cos(v*2))+sin(v*4+sin(u*5))+.6*cos(u*11+v*7)
+    const line=sin(u*38+2*sin(u*6+v)+.7*band)
+    const n=wood?240+7*line+4*sin(13*u+band)+3*band:243+4*band+4*sin(3*band+u)
+    const k=(j*size+i)*4
+    pixels[k]=pixels[k+1]=pixels[k+2]=Math.min(255,n)
+    pixels[k+3]=255
+  }
+  const map=new T.DataTexture(pixels,size,size)
+  map.magFilter=T.LinearFilter
+  map.minFilter=T.LinearMipmapLinearFilter
+  map.generateMipmaps=map.needsUpdate=true
+  return map
+}
 function shadowMap() {
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=128
@@ -65,6 +85,7 @@ export function model(data,scene) {
       if(!materials.has(tag)){
         const metal=tag==='metal', glass=tag==='glass'
         const params={vertexColors:true,roughness:metal?.38:.86,metalness:metal?.16:0}
+        if(tag==='wood'||tag==='tile')Object.assign(params,{map:grainMap(tag==='wood'),roughness:tag==='wood'?.52:.31})
         if(tag==='fabric')Object.assign(params,{map:noise,bumpMap:noise,bumpScale:2.5})
         if(glass)Object.assign(params,{opacity:.42,transparent:true,depthWrite:false})
         if(tag==='light')Object.assign(params,{emissive:0xffecc8,emissiveIntensity:.8})
@@ -77,8 +98,8 @@ export function model(data,scene) {
     }
     const bounds=new T.Box3().setFromObject(node)
     const item={...g,node,swatch,bounds,parts:undefined}
+    if(['furniture','joint','prop'].includes(g.kind))movable.push(item)
     if(g.kind==='furniture'){
-      movable.push(item)
       const center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3())
       const shadow=new T.Mesh(new T.PlaneGeometry(size.x*1.22+90,size.y*1.22+90),contact)
       shadow.position.set(center.x,center.y,2)
@@ -90,6 +111,9 @@ export function model(data,scene) {
     node.position.fromArray(g.pos)
     node.rotation.z=deg(g.yaw)
     root.add(node)
+  }
+  for(const g of movable) {
+    if(g.parent)groups.find(owner=>owner.id===g.parent).node.add(g.node)
   }
   root.updateMatrixWorld()
   return {groups,movable,root}

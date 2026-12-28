@@ -54,7 +54,7 @@ function tint(item,warn){
   }
 }
 
-export function inspection(data, movable, select, shift, passage) {
+export function inspection(data, movable, select, shift, passage, poses) {
   const checker=spaceChecker(data)
   const {bed}=checker
   const items=new Map(movable.map(g=>[g.id,g]))
@@ -65,7 +65,7 @@ export function inspection(data, movable, select, shift, passage) {
   const narrow=matchMedia('(max-width:720px)')
   function dockReport(){
     const dock=narrow.matches && document.querySelector('aside').classList.contains('expanded')
-    if(dock)$('title').after($('check'))
+    if(dock)$('title').parentElement.after($('check'))
     else stage.append($('check'))
   }
   narrow.addEventListener('change',dockReport)
@@ -97,11 +97,13 @@ export function inspection(data, movable, select, shift, passage) {
     focus=(focus+1)%issues.length
     select(items.get(issues[focus].ids[0]))
   }
-  function poses(){
-    return movable.map(g=>({id:g.id,pos:g.node.position.toArray(),yaw:T.MathUtils.radToDeg(g.node.rotation.z)}))
+  let free
+  function canShift(g){
+    return g.kind==='furniture'||g.kind==='prop'&&!g.node.parent.userData.item
   }
   function sync(selected, measuring, dragging) {
     const state=checker.update(poses(),active)
+    free=state.free
     passage.sync(state,dragging)
     issues=state.issues
     const conflicts=new Set(issues.flatMap(c=>c.ids))
@@ -109,7 +111,7 @@ export function inspection(data, movable, select, shift, passage) {
     const warnings=new Set(issues.flatMap(c=>c.bed&&c.ids.length>1?[c.ids[0]]:c.ids))
     for(const g of movable)tint(g,warnings.has(g.id))
     const clash=conflicts.has(selected?.id)
-    const travel=selected && !clash ? state.travel(selected.id) : null
+    const travel=selected && canShift(selected) && !clash ? state.travel(selected.id) : null
     $('range').hidden=!travel
     travel?.forEach((d,i)=>{
       const cell=cells[i]
@@ -138,11 +140,12 @@ export function inspection(data, movable, select, shift, passage) {
     $('checkText').textContent=alert ? issue.names.join(' 与 ')+' 重叠' :
       roomToBed ? selected.name.split(' · ')[0]+' 距预留区约 '+Math.floor(roomToBed.free+.00001)+' mm' : '预留区内未发现其他家具'
     $('checkTip').textContent=active?'斜线为预留区，实际展开路径请现场复核。':'按零件外廓估算，可继续拖动调整。'
+    if(!active&&selected?.kind==='joint')$('checkTip').textContent='请检查当前开合位置，尝试关小或移动附近家具。'
     if(alert&&!dragging){
       // When checking a bed, prefer moving the obstruction to moving the sofa.
       const key=issue.bed ? issue.ids[0] : clash ? selected.id : issue.ids[0]
       const item=items.get(key)
-      const move=suggestion(state.travel(key))
+      const move=canShift(item)&&suggestion(state.travel(key))
       if(move){
         action={item,...move}
         $('checkTip').textContent='按俯视图向'+move.key+'至少移 '+Math.ceil(move.exit-.00001)+' mm，请现场复尺。'
@@ -159,5 +162,5 @@ export function inspection(data, movable, select, shift, passage) {
     const target=snapPose(checker,poses(),item.id,active)
     if(target)item.node.position.fromArray(target.pos)
   }
-  return {sync,dockReport,snap}
+  return {sync,dockReport,snap,free:(id,row)=>free(id,row)}
 }

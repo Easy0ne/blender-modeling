@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v03/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v04/home.html')
 errors, requests = [], []
 
 
@@ -32,7 +32,7 @@ with sync_playwright() as runner:
     assert tab.locator('canvas').evaluate("e => getComputedStyle(e).position === 'absolute'")
     data = json.loads(tab.locator('#data').text_content())
     furniture = [g for g in data['groups'] if g['kind'] == 'furniture']
-    assert tab.locator('#list button').count() == len(furniture) > 0
+    assert tab.locator('#list button:visible').count() == len(furniture) > 0
     tab.locator('[data-view=plan]').click()
     tab.click('#walk')
     assert tab.is_visible('#passage')
@@ -58,7 +58,31 @@ with sync_playwright() as runner:
             assert tab.is_visible('#resolve')
         tab.click('#bed')
         assert tab.get_attribute('#bed', 'aria-pressed') == 'false'
-    tab.locator('#list button').first.click()
+    for kind in ('prop', 'joint'):
+        members = [g for g in data['groups'] if g['kind'] == kind]
+        if not members:
+            continue
+        tab.click(f'[data-kind={kind}]')
+        options = tab.locator('#list button:visible')
+        assert options.count() == len(members)
+        if kind == 'prop':
+            for i, prop in enumerate(members):
+                if prop.get('parent'):
+                    options.nth(i).click()
+                    assert tab.input_value('#surface') == prop['parent']
+                    tab.click('#detach')
+                    assert tab.is_disabled('#detach')
+                    tab.click('#undo')
+                    assert tab.input_value('#surface') == prop['parent']
+                    break
+        else:
+            options.first.click()
+            tab.click('[data-open=".5"]')
+            assert tab.input_value('#openAmount') == '50'
+            tab.click('#undo')
+            assert tab.input_value('#openAmount') == '0'
+        tab.click('[data-kind=furniture]')
+    tab.locator('#list button:visible').first.click()
     field = tab.locator('#px')
     origin = float(field.input_value())
     field.fill('-5000')
@@ -83,7 +107,7 @@ with sync_playwright() as runner:
     layout = json.loads(exported.read_text())
     assert layout['scene'] == tab.get_attribute('#data', 'data-key')
     rows = layout['groups']
-    assert [r['id'] for r in rows] == [r['id'] for r in furniture]
+    assert [r['id'] for r in rows] == [r['id'] for r in data['groups'] if r['kind'] in ('furniture','joint','prop')]
     assert abs(rows[0]['yaw'] - furniture[0]['yaw'] - 90) < 0.001
     tab.keyboard.press('Escape')
     tab.click('#restore')
@@ -94,7 +118,7 @@ with sync_playwright() as runner:
     tab.reload()
     tab.click('#plans')
     tab.click('#slots div button:first-child')
-    tab.locator('#list button').first.click()
+    tab.locator('#list button:visible').first.click()
     assert abs(float(field.input_value()) - rows[0]['pos'][0]) <= .5
     tab.click('#reset')
     assert float(field.input_value()) == origin

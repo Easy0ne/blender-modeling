@@ -1,3 +1,5 @@
+import {details,rowFor} from './details.js'
+import {layoutSchema,original} from './layout.mjs'
 import {passage} from './passage.js'
 import {savedLayouts} from './sync.js'
 import {contactShading} from "./ambient.js"
@@ -19,7 +21,7 @@ renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFSoftShadowMap
 renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.75))
 stage.append(canvas)
-const {groups,movable}=model(data,scene)
+const {groups,movable,root}=model(data,scene)
 lighting(scene,room)
 let camera,controls,mode,wallMode,showTop,selected,gesture,ruler=false
 const vector=(x,y,z)=>new T.Vector3(x,z,-y)
@@ -39,7 +41,7 @@ function syncWalls(){
     if(g.kind==='ceiling')g.node.visible=showTop
     if(g.kind==='wall'||g.wall){
       const id=g.wall||g.id
-      g.node.visible=wallMode===1||(wallMode===0&&!blocked[id])
+      g.node.visible=wallMode===1||(wallMode===0&&!blocked[id])||g.kind==='joint'&&(g.open>0||selected===g)
     }
   }
   $('walls').querySelector('span').textContent=['自动墙','全墙','无墙'][wallMode]
@@ -153,9 +155,9 @@ function notify(msg){
   timer=setTimeout(()=>$('notice').hidden=true,2500)
 }
 
-// A layout contains furniture transforms only. Never mutate the reference data.
-const initial=movable.map(({id,pos,yaw})=>({id,pos:[...pos],yaw}))
-const snapshot=()=>movable.map(g=>({id:g.id,pos:g.node.position.toArray(),yaw:toDeg(g.node.rotation.z)}))
+const schema=layoutSchema(data,$('data').dataset.key)
+const initial=movable.map(original)
+const snapshot=()=>movable.map(rowFor)
 const undo=[],redo=[]
 function historyState(){
   $('undo').disabled=!undo.length
@@ -168,10 +170,6 @@ function record(before){
   redo.length=0
   historyState()
   clearMeasure()
-}
-function place(item,pose){
-  item.node.position.fromArray(pose.pos)
-  item.node.rotation.z=deg(pose.yaw)
 }
 function apply(list){
   for(const g of movable)place(g,list.find(a=>a.id===g.id))
@@ -194,15 +192,17 @@ $('reset').onclick=()=>{
   notify('已恢复原始布局，可撤销')
 }
 function edit(editFn){
-  if(!selected)return
+  if(!selected||comparison)return
   const previous=snapshot()
   editFn(selected)
+  detail.constrain(selected,previous.find(p=>p.id===selected.id))
   record(previous)
   syncPanel()
   draw()
 }
 function turn(angle){
   edit(g=>{
+    if(g.kind==='prop'){g.node.rotation.z+=deg(angle);return}
     // Rotate about the middle of the model, also for off-centre origins.
     const offset=g.bounds.getCenter(new T.Vector3()).applyQuaternion(g.node.quaternion)
     g.node.position.add(offset)
@@ -212,7 +212,7 @@ function turn(angle){
 }
 $('ccw').onclick=()=>turn(90)
 $('cw').onclick=()=>turn(-90)
-$('restore').onclick=()=>edit(g=>place(g,g))
+$('restore').onclick=()=>edit(g=>place(g,original(g)))
 for(const key of ['px','py','yaw']){
   $(key).onchange=event=>{
     const v=event.target.valueAsNumber
@@ -228,7 +228,8 @@ function select(g){
   if(selected)selected.node.remove(outline)
   selected=g
   if(g){
-    const {min:a,max:b}=g.bounds, gap=22
+    category(g.kind)
+    const {min:a,max:b}=g.bounds, gap=g.kind==='prop'?7:18
     outline.geometry.dispose()
     outline.geometry=new T.BufferGeometry().setFromPoints([
       [a.x-gap,a.y-gap],[b.x+gap,a.y-gap],[b.x+gap,b.y+gap],[a.x-gap,b.y+gap]
@@ -245,7 +246,9 @@ outline.raycast=()=>{}
 outline.renderOrder=80
 function syncPanel(){
   const g=selected
-  $('clear').hidden=$('edit').hidden=!g
+  $('clear').hidden=$('focus').hidden=!g
+  $('edit').hidden=!g||g.kind==='joint'
+  $('restore').hidden=g?.kind==='prop'&&!g.floorOnly
   $('label').textContent=g?'家具编辑':'空间概览'
   $('title').textContent=g?.name||(data.demo?'示例客厅':'客厅与玄关')
   const {x,y,z}=g?.bounds.getSize(new T.Vector3())||{}
@@ -264,6 +267,7 @@ function syncPanel(){
     $('yaw').value=round(toDeg(g.node.rotation.z)*100)/100
   }
   for(const item of movable)item.button.classList.toggle('active',item===g)
+  detail.update(g)
   inspector.sync(g,ruler,gesture?.moved)
   outline.material.color.setHex(g?.warning?0xb23211:0x007b66)
 }
@@ -277,7 +281,48 @@ document.querySelector('.pad').onclick=ev=>{
   if(!ev.target.closest('button,input')&&matchMedia('(max-width:720px)').matches&&!aside.classList.contains('expanded'))$('toggle').click()
 }
 $('clear').onclick=()=>select(null)
-$('count').textContent=movable.length
+let kind='furniture'
+function category(next) {
+  kind=next
+  let n=0
+  for(const item of movable) {
+    item.button.hidden=item.kind!==kind
+    if(!item.button.hidden)n++
+  }
+  $('count').textContent=n
+  for(const b of document.querySelectorAll('[data-kind]'))b.classList.toggle('active',b.dataset.kind===kind)
+}
+for(const b of document.querySelectorAll('[data-kind]')){
+  b.hidden=!movable.some(g=>g.kind===b.dataset.kind)
+  b.onclick=()=>{select(null);category(b.dataset.kind);$('list').scrollTop=0}
+}
+$('focus').onclick=()=>{
+  if(!selected)return
+  initView('overview')
+  const g=selected
+  g.node.updateWorldMatrix(true,false)
+  const center=g.bounds.getCenter(new T.Vector3()).applyMatrix4(g.node.matrixWorld)
+  const parent=g.node.parent.userData.item
+  const motion=g.motion
+  let dir=vector(-1,-.6,1.1)
+  if(g.kind==='joint'){
+    const [dx,dy]=motion
+    if(!g.wall)dir=vector(dx||(!dy?-1:0),dy||0,0).normalize().add(vector(.23,-.35,.75))
+    else {
+      const toward=new T.Vector3(e/2,0,-l/2).sub(center)
+      toward.y=0
+      dir=toward.normalize().add(vector(.22,-.15,.7))
+    }
+  }
+  if(parent)dir.applyAxisAngle(new T.Vector3(0,1,0),parent.node.rotation.z)
+  const distance=Math.max(g.kind==='prop'?1230:1900,g.bounds.getSize(new T.Vector3()).length()*2.3)
+  controls.target.copy(center)
+  camera.position.copy(center).addScaledVector(dir.normalize(),distance)
+  wallMode=2
+  controls.update()
+  draw()
+}
+
 for(const g of movable){
   const icon = /沙发|弗瑞顿/.test(g.name)?'sofa':/琴/.test(g.name)?'piano':/桌|几/.test(g.name)?'table-2':/柜|书架/.test(g.name)?'library-big':/投影|电脑/.test(g.name)?'monitor':/椅/.test(g.name)?'armchair':'archive'
   const b=document.createElement('button'),i=document.createElement('i')
@@ -288,12 +333,15 @@ for(const g of movable){
   $('list').append(b)
   g.button=b
 }
+category(kind)
 
 const walk=passage(scene,()=>{if(mode!=='plan')initView('plan')},draw)
 const inspector=inspection(data,movable,select,(item,dx,dy)=>{
   select(item)
   edit(g=>{g.node.position.x+=dx;g.node.position.y+=dy})
-},walk)
+},walk,snapshot)
+const detail=details(groups,root,{current:()=>selected,edit,notify,free:inspector.free,record,snapshot,sync:syncPanel,draw})
+const {place}=detail
 
 // Surface measurement. Distances are taken directly in scene units.
 const ray=new T.Raycaster(), markers=new T.Group()
@@ -338,11 +386,17 @@ canvas.addEventListener('pointerdown',ev=>{
   if(comparison&&!inside())return
   if(ev.button!==0||gesture||ev.ctrlKey||ev.metaKey||ev.shiftKey||!ev.isPrimary)return
   setRay(ev)
-  const hit=ray.intersectObjects(groups.filter(g=>g.node.visible).map(g=>g.node),true)[0]
-  const item=hit?.object.parent.userData.item
+  const hit=ray.intersectObjects(groups.filter(g=>g.node.visible&&g.node.parent===root).map(g=>g.node),true)[0]
+  let item=hit?.object.parent.userData.item
+  if(kind==='furniture'&&item?.node.parent.userData.item?.kind==='furniture')item=item.node.parent.userData.item
   const start={pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,moved:false}
   if(ruler&&hit){ev.stopImmediatePropagation();measure(hit.point);return}
-  if(item?.kind==='furniture'&&!inside()){
+  if(item?.kind==='joint'&&!inside()){
+    ev.stopImmediatePropagation()
+    canvas.setPointerCapture(ev.pointerId)
+    gesture={...start,item}
+    select(item)
+  }else if(['furniture','prop'].includes(item?.kind)&&!inside()){
     ev.stopImmediatePropagation()
     canvas.setPointerCapture(ev.pointerId)
     select(item)
@@ -364,9 +418,11 @@ canvas.addEventListener('pointermove',ev=>{
     const p=ray.ray.intersectPlane(plane,new T.Vector3())
     if(!p)return
     p.sub(start)
+    if(selected.node.parent!==root)p.applyAxisAngle(new T.Vector3(0,1,0),-selected.node.parent.rotation.z)
     const snap=ev.altKey?1:10
     selected.node.position.x=round((origin.x+p.x)/snap)*snap
     selected.node.position.y=round((origin.y-p.z)/snap)*snap
+    detail.constrain(selected)
     syncPanel()
     draw()
   }
@@ -378,11 +434,11 @@ canvas.addEventListener('pointermove',ev=>{
 function endDrag(ev){
   if(gesture?.pointer!==ev.pointerId)return
   if(gesture.plane){
-    if(gesture.moved&&!ev.altKey&&ev.type==='pointerup')inspector.snap(selected)
+    if(selected.kind==='furniture'&&gesture.moved&&!ev.altKey&&ev.type==='pointerup')inspector.snap(selected)
     record(gesture.previous)
     draw()
   }
-  else if(!comparison&&!gesture.moved)select(gesture.item?.kind==='furniture'?gesture.item:null)
+  else if(!comparison&&!gesture.moved)select(movable.includes(gesture.item)?gesture.item:null)
   gesture=null
   syncPanel()
 }
@@ -397,9 +453,13 @@ document.addEventListener('keydown',ev=>{
   if(ev.key==='Escape')ruler?toggleMeasure():select(null)
   if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'){ev.preventDefault();$(ev.shiftKey?'redo':'undo').click()}
   const arrow={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowDown:[0,-1],ArrowUp:[0,1]}[ev.key]
-  if(arrow&&selected){
+  if(arrow&&selected&&selected.kind!=='joint'){
     ev.preventDefault()
-    edit(g=>g.node.position.addScaledVector(new T.Vector3(...arrow,0),ev.shiftKey?100:10))
+    edit(g=>{
+      const v=new T.Vector3(...arrow,0)
+      if(g.node.parent!==root)v.applyAxisAngle(new T.Vector3(0,0,1),-g.node.parent.rotation.z)
+      g.node.position.addScaledVector(v,ev.shiftKey?100:10)
+    })
   }
 })
 
@@ -426,15 +486,10 @@ function persist(update){
   }
 }
 function layout(){
-  return {version:1,units:'mm',scene:$('data').dataset.key,groups:snapshot()}
+  return {version:schema.version,units:'mm',scene:$('data').dataset.key,groups:snapshot()}
 }
 function validateLayout(obj){
-  if(obj.scene&&obj.scene!==$('data').dataset.key&&!confirm('来源场景版本不同。确认按相同物品编号导入位置？'))return
-  const rows=obj.groups
-  if(!Array.isArray(rows)||rows.length!==movable.length||movable.some(g=>!rows.some(r=>
-    r.id===g.id&&Array.isArray(r.pos)&&r.pos.length===3&&[...r.pos,r.yaw].every(x=>Number.isFinite(x)&&Math.abs(x)<1000000)
-  )))throw Error('无法导入，请核对物品编号、位置和角度')
-  return rows
+  return schema.read(obj,true)
 }
 function loadLayout(obj){
   const rows=validateLayout(obj)
@@ -442,7 +497,7 @@ function loadLayout(obj){
   const old=snapshot()
   apply(rows)
   record(old)
-  notify('布局已载入，可撤销')
+  notify(schema.legacy(obj)?'已迁移旧方案，新增物品按初始位置放置':'布局已载入，可撤销')
 }
 // Two read-only views share one camera. Leaving always returns to the draft
 // without adding a history entry or publishing either layout.
@@ -452,7 +507,8 @@ function compare(name,rows) {
   const draft=snapshot()
   const count=draft.filter(g=>{
     const other=rows.find(o=>o.id===g.id)
-    return Math.abs(other.yaw-g.yaw)>.001||other.pos.some((n,i)=>Math.abs(n-g.pos[i])>.01)
+    if('open' in g)return Math.abs(other.open-g.open)>.00001
+    return g.parent!==other.parent||Math.abs(other.yaw-g.yaw)>.001||other.pos.some((n,i)=>Math.abs(n-g.pos[i])>.01)
   }).length
   comparison={draft,rows}
   $('library').close()
@@ -484,7 +540,19 @@ $('baseline').onclick=()=>compare('原始布局',initial)
 function listSlots(){
   const list=$('slots')
   list.replaceChildren()
-  if(!slots.length)list.textContent='尚无保存的方案'
+  for(const previous of data.previous||[]){
+    try{
+      const old=JSON.parse(localStorage.getItem('home.layouts.'+previous)||'[]')
+      for(const doc of old){
+        if(!schema.legacy(doc))continue
+        const b=document.createElement('button')
+        b.textContent='载入旧版 · '+doc.name
+        b.onclick=()=>{$('library').close();try{loadLayout(doc)}catch(e){notify(e.message)}}
+        list.append(b)
+      }
+    }catch{}
+  }
+  if(!slots.length&&!list.childElementCount)list.textContent='尚无保存的方案'
   slots.forEach(s=>{
     const row=document.createElement('div')
     const open=document.createElement('button'),del=document.createElement('button')
