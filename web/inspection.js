@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {spaceChecker, suggestion} from './space.js'
+import {spaceChecker, suggestion, snapPose} from './space.js'
 
 const $ = id => document.getElementById(id)
 
@@ -54,7 +54,7 @@ function tint(item,warn){
   }
 }
 
-export function inspection(data, movable, select, shift) {
+export function inspection(data, movable, select, shift, passage) {
   const checker=spaceChecker(data)
   const {bed}=checker
   const items=new Map(movable.map(g=>[g.id,g]))
@@ -102,6 +102,7 @@ export function inspection(data, movable, select, shift) {
   }
   function sync(selected, measuring, dragging) {
     const state=checker.update(poses(),active)
+    passage.sync(state,dragging)
     issues=state.issues
     const conflicts=new Set(issues.flatMap(c=>c.ids))
     // Highlight the obstruction. The striped preview already marks the sofa.
@@ -151,5 +152,12 @@ export function inspection(data, movable, select, shift) {
     }
     $('resolve').hidden=!action
   }
-  return {sync,dockReport}
+  const magnet=$('magnet')
+  magnet.onclick=()=>magnet.setAttribute('aria-pressed',String(magnet.classList.toggle('active')))
+  function snap(item){
+    if(!magnet.classList.contains('active'))return
+    const target=snapPose(checker,poses(),item.id,active)
+    if(target)item.node.position.fromArray(target.pos)
+  }
+  return {sync,dockReport,snap}
 }

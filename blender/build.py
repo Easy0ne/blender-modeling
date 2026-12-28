@@ -81,7 +81,22 @@ def surface(tag, color):
             link(noise.outputs['Fac'],bump.inputs['Height'])
             link(bump.outputs[0],bs.inputs['Normal'])
         if tag=='fabric':
-            bs.inputs['Sheen Weight'].default_value=.18
+            # Layer a diagonal weave over noise in object space. Only the shading changes.
+            weave=nodes.new('ShaderNodeTexWave')
+            weave.location=(-840,-360)
+            weave.bands_direction='DIAGONAL'
+            weave.inputs['Scale'].default_value=115
+            weave.inputs['Distortion'].default_value=2
+            weave.inputs['Detail'].default_value=2
+            link(tc.outputs['Object'],weave.inputs['Vector'])
+            height=nodes.new('ShaderNodeMath')
+            height.operation='MULTIPLY'
+            height.location=(-540,-310)
+            link(weave.outputs['Fac'],height.inputs[0])
+            link(noise.outputs['Fac'],height.inputs[1])
+            link(height.outputs[0],bump.inputs['Height'])
+            bump.inputs['Distance'].default_value=.00036
+            bs.inputs['Sheen Weight'].default_value=.24
     return mat
 
 def collection(name):
@@ -183,6 +198,22 @@ def setup_lighting(scene,data,col):
         obj.hide_set(True)
         if i==0:scene.camera=obj
 
+    # A vertical near plane below the lowest ceiling element keeps the
+    # lighting intact while revealing the furniture in a top-down render.
+    cam=bpy.data.cameras.new('布局俯拍')
+    plan=bpy.data.objects.new('Plan · 布局俯拍',cam)
+    col.objects.link(plan)
+    w,l=room.get('entryEdge',room['width']),room['length']
+    plan.location=metres((w/2,l/2,room['height']+4000))
+    cam.type='ORTHO'
+    cam.sensor_fit='VERTICAL'
+    cam.ortho_scale=max(l,w*1.25)*.00112
+    bottom=min((p['pos'][2]-p['size'][2]/2 for g in data['groups']
+                if g['kind']=='ceiling' for p in g['parts']),default=room['height'])
+    cam.clip_start=plan.location.z-bottom*.001+.03
+    plan.hide_set(True)
+    scene['home_plan_camera']=plan.name
+
 def add_scan(path, origin):
     # Copy raw scan references to a separate disabled collection without changing source.
     col=collection("90  原始扫描 · 未缩放 / 仅对齐原点")
@@ -205,6 +236,7 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s=bpy.context.scene
     s.name='住宅 · 当前布局'
+    s['home_receive']=True
     s['geometry_sha256']=hashlib.sha256(opts.scene.read_bytes()).hexdigest()
     s.unit_settings.system='METRIC'
     s.unit_settings.length_unit='MILLIMETERS'
@@ -250,7 +282,7 @@ def main():
     note=bpy.data.texts.new("起步说明.txt")
     note.write("俯视图中点选整件家具，G 移动，R 旋转。Z 高度默认锁定。另存副本试摆。\n"
                "顶面仅在视图中隐藏，渲染时自动显示。F12 从活动相机渲染。\n"
-               "可选中文操作面板见单独提供的 home_panel.py。扫描参考在 90 集合中。\n")
+               "请安装 v0.3 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
     bpy.ops.wm.save_as_mainfile(filepath=str(opts.output.resolve()),compress=True)
 if __name__=='__main__':
     main()

@@ -170,7 +170,8 @@ export function spaceChecker(data) {
         return {...dir,free,exit,blocker,blockerId}
       })
     }
-    return {issues,travel}
+    const map=diameter=>clearances(data.room,entriesNow.flatMap(g=>g.boxes),diameter)
+    return {issues,travel,map}
   }
   return {bed,update}
 }
@@ -182,4 +183,55 @@ export function suggestion(travel) {
     .map(d=>({...d,mm:Math.ceil((d.exit+20-EPS)/10)*10}))
     .filter(d=>d.mm <= Math.min(d.free,3000))
     .sort((a,b)=>a.mm-b.mm)[0]
+}
+
+// Classify floor samples by the radius of a vertical cylinder that fits there.
+// Restrict each part to its expanded AABB, then use the true oriented distance.
+export function clearances(room, boxes, diameter) {
+  const width=room.entryEdge??room.width, height=room.length
+  const step=Math.max(20, Math.max(width,height)/640)
+  const cols=Math.ceil(width/step), rows=Math.ceil(height/step)
+  const dx=width/cols, dy=height/rows, r=diameter/2
+  const cells=new Uint8Array(cols*rows).fill(2)
+  for(const b of boxes) {
+    if(b.z-b.h>=1900 || b.z+b.h<=0)continue
+    const left=Math.max(0,Math.floor((b.x-b.hx-r)/dx))
+    const right=Math.min(cols,Math.ceil((b.x+b.hx+r)/dx))
+    const low=Math.max(0,Math.floor((b.y-b.hy-r)/dy))
+    const high=Math.min(rows,Math.ceil((b.y+b.hy+r)/dy))
+    for(let y=low;y<high;y++)for(let x=left;x<right;x++) {
+      const index=y*cols+x
+      if(!cells[index])continue
+      const u=(x+.5)*dx-b.x, v=(y+.5)*dy-b.y
+      const ax=Math.max(0,Math.abs(u*b.i+v*b.j)-b.a)
+      const ay=Math.max(0,Math.abs(v*b.i-u*b.j)-b.b)
+      const distance=ax*ax+ay*ay
+      if(distance<r*r)cells[index]=distance===0?0:1
+    }
+  }
+  return {cols,rows,cells,width,height}
+}
+
+// Move at most one small step per axis on release. Recheck after each step
+// so snapping in a corner cannot introduce a new overlap on the other axis.
+export function snapPose(checker,poses,id,preview=false,range=40) {
+  const next=poses.map(p=>p.id===id?{...p,pos:[...p.pos]}:p)
+  const target=next.find(p=>p.id===id)
+  const state=()=>checker.update(next,preview)
+  let current=state()
+  if(current.issues.some(i=>i.ids.includes(id)))return null
+  let changed=false
+  for(const axis of [0,1]) {
+    const moves=current.travel(id).slice(axis*2,axis*2+2).sort((a,b)=>a.free-b.free)
+    const move=moves[0]
+    if(move.free<.01||move.free>range)continue
+    const prev=target.pos[axis]
+    target.pos[axis]+=move.free*(axis?move.y:move.x)
+    current=state()
+    if(current.issues.some(i=>i.ids.includes(id))) {
+      target.pos[axis]=prev
+      current=state()
+    }else changed=true
+  }
+  return changed?target:null
 }

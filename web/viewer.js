@@ -1,9 +1,11 @@
+import {passage} from './passage.js'
+import {savedLayouts} from './sync.js'
 import {contactShading} from "./ambient.js"
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createIcons,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp } from 'lucide'
+  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp } from 'lucide'
 import {inspection} from './inspection.js'
 import {model,lighting} from './model.js'
 const $=id=>document.getElementById(id)
@@ -59,6 +61,7 @@ function draw(){
 }
 const target=vector(e/2,l/2,600)
 function initView(view){
+  if(view!=='plan')walk.close()
   mode=view
   outline.visible=!inside()
   clearMeasure()
@@ -286,10 +289,11 @@ for(const g of movable){
   g.button=b
 }
 
+const walk=passage(scene,()=>{if(mode!=='plan')initView('plan')},draw)
 const inspector=inspection(data,movable,select,(item,dx,dy)=>{
   select(item)
   edit(g=>{g.node.position.x+=dx;g.node.position.y+=dy})
-})
+},walk)
 
 // Surface measurement. Distances are taken directly in scene units.
 const ray=new T.Raycaster(), markers=new T.Group()
@@ -331,6 +335,7 @@ function setRay(ev){
   ray.setFromCamera(new T.Vector2(2*(ev.clientX-rect.x)/rect.width-1,1-2*(ev.clientY-rect.y)/rect.height),camera)
 }
 canvas.addEventListener('pointerdown',ev=>{
+  if(comparison&&!inside())return
   if(ev.button!==0||gesture||ev.ctrlKey||ev.metaKey||ev.shiftKey||!ev.isPrimary)return
   setRay(ev)
   const hit=ray.intersectObjects(groups.filter(g=>g.node.visible).map(g=>g.node),true)[0]
@@ -372,15 +377,23 @@ canvas.addEventListener('pointermove',ev=>{
 })
 function endDrag(ev){
   if(gesture?.pointer!==ev.pointerId)return
-  if(gesture.plane)record(gesture.previous)
-  else if(!gesture.moved)select(gesture.item?.kind==='furniture'?gesture.item:null)
+  if(gesture.plane){
+    if(gesture.moved&&!ev.altKey&&ev.type==='pointerup')inspector.snap(selected)
+    record(gesture.previous)
+    draw()
+  }
+  else if(!comparison&&!gesture.moved)select(gesture.item?.kind==='furniture'?gesture.item:null)
   gesture=null
   syncPanel()
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endDrag)
 canvas.addEventListener('wheel',ev=>{if(inside()){ev.preventDefault();zoom(ev.deltaY<0?1.08:1/1.08)}},{passive:false})
 document.addEventListener('keydown',ev=>{
-  if(ev.target.tagName==='INPUT'||document.querySelector('dialog[open]')||gesture)return
+  if(['INPUT','SELECT'].includes(ev.target.tagName)||document.querySelector('dialog[open]')||gesture)return
+  if(comparison){
+    if(ev.key==='Escape')endCompare()
+    return
+  }
   if(ev.key==='Escape')ruler?toggleMeasure():select(null)
   if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'){ev.preventDefault();$(ev.shiftKey?'redo':'undo').click()}
   const arrow={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowDown:[0,-1],ArrowUp:[0,1]}[ev.key]
@@ -392,12 +405,18 @@ document.addEventListener('keydown',ev=>{
 
 const key='home.layouts.'+$('data').dataset.key
 let slots=[]
-try{
+function readSlots(){
   const saved=JSON.parse(localStorage.getItem(key)||'[]')
-  if(Array.isArray(saved))slots=saved
-}catch{notify('浏览器储存不可用，请导出文件留存')}
-function persist(next){
+  if(!Array.isArray(saved))throw Error('历史记录格式异常')
+  return saved
+}
+function refreshSlots(){
+  try{slots=readSlots()}catch{notify('浏览器储存不可用，请导出文件留存')}
+}
+refreshSlots()
+function persist(update){
   try{
+    const next=update(readSlots())
     localStorage.setItem(key,JSON.stringify(next))
     slots=next
     return true
@@ -409,22 +428,64 @@ function persist(next){
 function layout(){
   return {version:1,units:'mm',scene:$('data').dataset.key,groups:snapshot()}
 }
-function loadLayout(obj){
+function validateLayout(obj){
   if(obj.scene&&obj.scene!==$('data').dataset.key&&!confirm('来源场景版本不同。确认按相同物品编号导入位置？'))return
   const rows=obj.groups
   if(!Array.isArray(rows)||rows.length!==movable.length||movable.some(g=>!rows.some(r=>
     r.id===g.id&&Array.isArray(r.pos)&&r.pos.length===3&&[...r.pos,r.yaw].every(x=>Number.isFinite(x)&&Math.abs(x)<1000000)
   )))throw Error('无法导入，请核对物品编号、位置和角度')
+  return rows
+}
+function loadLayout(obj){
+  const rows=validateLayout(obj)
+  if(!rows)return
   const old=snapshot()
   apply(rows)
   record(old)
   notify('布局已载入，可撤销')
 }
+// Two read-only views share one camera. Leaving always returns to the draft
+// without adding a history entry or publishing either layout.
+let comparison=null
+function compare(name,rows) {
+  if(!rows)return
+  const draft=snapshot()
+  const count=draft.filter(g=>{
+    const other=rows.find(o=>o.id===g.id)
+    return Math.abs(other.yaw-g.yaw)>.001||other.pos.some((n,i)=>Math.abs(n-g.pos[i])>.01)
+  }).length
+  comparison={draft,rows}
+  $('library').close()
+  if(ruler)toggleMeasure()
+  $('difference').textContent=count+' 件有变化'
+  $('other').textContent=name
+  $('other').title=name
+  document.body.classList.add('comparing')
+  aside.inert=$('check').inert=true
+  $('compareBar').hidden=false
+  switchLayout(true)
+}
+function switchLayout(other) {
+  $('current').classList.toggle('active',!other)
+  $('other').classList.toggle('active',other)
+  apply(other?comparison.rows:comparison.draft)
+}
+function endCompare(){
+  switchLayout(false)
+  comparison=null
+  document.body.classList.remove('comparing')
+  aside.inert=$('check').inert=false
+  $('compareBar').hidden=true
+}
+$('current').onclick=()=>switchLayout(false)
+$('other').onclick=()=>switchLayout(true)
+$('endCompare').onclick=endCompare
+$('baseline').onclick=()=>compare('原始布局',initial)
 function listSlots(){
   const list=$('slots')
   list.replaceChildren()
   if(!slots.length)list.textContent='尚无保存的方案'
-  slots.forEach((s,i)=>{
+  slots.forEach(s=>{
     const row=document.createElement('div')
     const open=document.createElement('button'),del=document.createElement('button')
     open.textContent=s.name
@@ -435,26 +496,27 @@ function listSlots(){
     }
     del.textContent='删除'
     del.onclick=()=>{
-      if(confirm('删除方案「'+s.name+'」？')&&persist(slots.filter(x=>x!==s)))listSlots()
+      if(!confirm('删除方案「'+s.name+'」？'))return
+      if(persist(saved=>{
+        const i=saved.findIndex(x=>JSON.stringify(x)===JSON.stringify(s))
+        if(i!==-1)saved.splice(i,1)
+        return saved
+      }))listSlots()
     }
-    row.append(open,del)
+    const diff=document.createElement('button')
+    diff.textContent='对比'
+    diff.onclick=()=>{
+      try{compare(s.name,validateLayout(s))}catch(e){$('library').close();notify(e.message)}
+    }
+    row.append(open,diff,del)
     list.append(row)
   })
 }
-$('plans').onclick=()=>{listSlots();$('library').showModal()}
-$('save').onclick=()=>{
-  $('name').value='方案 '+(slots.length+1)
-  $('new').showModal()
-  $('name').select()
-}
-$('nameForm').onsubmit=ev=>{
-  ev.preventDefault()
-  const name=$('name').value.trim()
-  if(!name)return
-  $('new').close()
-  if(persist([{name,...layout()},...slots]))notify('已另存为「'+name+'」')
-}
-$('cancel').onclick=()=>$('new').close()
+$('plans').onclick=()=>{refreshSlots();listSlots();$('library').showModal()}
+const prepareSave=savedLayouts({loadLayout,layout,notify,saveLocal:doc=>{
+  return persist(saved=>JSON.stringify(saved[0])===JSON.stringify(doc)?saved:[doc,...saved])
+}})
+$('save').onclick=()=>prepareSave('方案 '+(slots.length+1))
 $('export').onclick=()=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify(layout(),null,2)],{type:'application/json'}))
   const a=document.createElement('a')
@@ -476,7 +538,7 @@ $('file').onchange=async ev=>{
 }
 createIcons({icons:{Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp}})
+  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp}})
 resize()
 initView('overview')
 syncPanel()

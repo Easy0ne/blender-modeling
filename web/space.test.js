@@ -78,3 +78,27 @@ test('bed preview follows the seat and clears with a reversible trial shift',()=
   assert.ok(turned.issues.some(i=>i.bed))
   assert.deepEqual(c.update([]).issues,[])
 })
+
+test('passage mask changes with corridor width and ignores overhead parts',()=>{
+  const c=check(item('pole',1000,2000),item('high',2000,2000,part([0,0,2300])))
+  const state=c.update([])
+  const sample=(size,x,y)=>{
+    const {cells,cols}=state.map(size)
+    return cells[Math.floor(x/20)+cols*Math.floor(y/20)]
+  }
+  assert.equal(sample(600,1000,2000),0)
+  assert.equal(sample(600,2000,2000),2)
+  assert.equal(sample(600,1490,2000),2)
+  assert.equal(sample(900,1490,2000),1)
+  assert.equal(sample(600,200,1000),1)
+})
+
+test('release snapping rechecks both axes and respects collisions and threshold',async()=>{
+  const {snapPose}=await import('./space.js')
+  const checker=check(item('a',120,138),item('b',1500,1400))
+  const snap=(x,y)=>snapPose(checker,[pose('a',x,y)],'a')
+  assert.deepEqual(snap(120,138).pos,[100,100,0])
+  assert.equal(snap(141,141),null)
+  assert.equal(snap(1350,1400),null)
+  assert.deepEqual(snap(1290,1400).pos,[1300,1400,0])
+})

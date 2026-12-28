@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v02/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v03/home.html')
 errors, requests = [], []
 
 
@@ -34,6 +34,14 @@ with sync_playwright() as runner:
     furniture = [g for g in data['groups'] if g['kind'] == 'furniture']
     assert tab.locator('#list button').count() == len(furniture) > 0
     tab.locator('[data-view=plan]').click()
+    tab.click('#walk')
+    assert tab.is_visible('#passage')
+    tab.select_option('#width', '900')
+    tab.click('#walk')
+    assert not tab.is_visible('#passage')
+    tab.click('#magnet')
+    assert tab.get_attribute('#magnet', 'aria-pressed') == 'true'
+    tab.click('#magnet')
     if tab.is_visible('#bed'):
         tab.click('#bed')
         assert tab.is_visible('#check')

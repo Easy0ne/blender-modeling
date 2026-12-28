@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 const root = fileURLToPath(new URL('.', import.meta.url))
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [source = '../private/v01/scene.json', destination = '../private/v02/home.html'] = process.argv.slice(2)
+  const [source = '../private/v01/scene.json', destination = '../private/v03/home.html'] = process.argv.slice(2)
   if (path.resolve(source) === path.resolve(destination)) throw new Error('请另选输出文件')
   const data = await readFile(source, 'utf8')
   await mkdir(path.dirname(path.resolve(destination)), {recursive:true})
