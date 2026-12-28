@@ -71,3 +71,35 @@ test('placement checks a rotated footprint and searches for an unoccupied spot',
   assert.ok(row.pos[0]>20&&row.pos[0]<=90&&Math.abs(row.pos[1])<=15)
   assert.equal(onSurface(g,owner,90,point,()=>false),null)
 })
+
+test('surface revision keeps unrelated poses, corrects rotated overhangs only on explicit import',()=>{
+  const scene=structuredClone(data)
+  const prop=get(scene.groups,book.id)
+  prop.footprint=[-85,-120,91,120]
+  scene.surfaceRevisions=[{scene:'taller',parents:[book.parent]}]
+  const schema=layoutSchema(scene,'current')
+  const doc={...layout,scene:'taller',groups:structuredClone(rows)}
+  const attached=get(doc.groups,book.id)
+  const table=get(doc.groups,book.parent)
+  table.yaw=-20
+  table.pos=[100,700,10]
+  get(doc.groups,drawer.id).open=.8
+  attached.pos=[600,-100,535]
+  attached.yaw=90
+  assert.throws(()=>schema.read(doc))
+  assert.throws(()=>schema.read({...doc,version:1},true))
+  assert.throws(()=>schema.read({...doc,scene:'unknown'},true))
+  const next=schema.read(doc,true)
+  assert.deepEqual(get(next,book.id).pos,[524,-100,425])
+  assert.deepEqual(get(next,book.parent),table)
+  assert.equal(get(next,drawer.id).open,.8)
+  assert.deepEqual(attached.pos,[600,-100,535])
+  attached.pos=[530,17,535]
+  assert.deepEqual(get(schema.read(doc,true),book.id).pos,[530,17,425])
+  prop.footprint=[-400,-120,400,120]
+  assert.throws(()=>schema.read(doc,true))
+  for(const id of [null,'demo-cabinet']){
+    attached.parent=id
+    assert.deepEqual(schema.read(doc,true),doc.groups)
+  }
+})

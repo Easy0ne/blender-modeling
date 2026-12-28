@@ -1,5 +1,7 @@
 import {measurements} from './measurements.js'
-import presets from '../lighting.json'
+import baseLights from '../lighting.json'
+import sunlight from '../sunlight.json'
+import {directions,lightModes} from './sun.js'
 import {details,rowFor} from './details.js'
 import {layoutSchema,original} from './layout.mjs'
 import {passage} from './passage.js'
@@ -11,7 +13,7 @@ import { createIcons,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,Boo
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
   Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList } from 'lucide'
 import {inspection} from './inspection.js'
-import {model,lighting} from './model.js'
+import {model,lighting,shellShadows} from './model.js'
 const $=id=>document.getElementById(id)
 const scene=new T.Scene(), stage=$('stage'), data=JSON.parse($('data').textContent)
 const room=data.room, {width:w,length:l,entryEdge:e=w}=room
@@ -24,12 +26,14 @@ renderer.shadowMap.type=T.PCFSoftShadowMap
 renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.75))
 stage.append(canvas)
 const {groups,movable,root,materials}=model(data,scene)
+const presets=lightModes(baseLights,sunlight,room.orientation)
 const relight=lighting(scene,data,materials)
 for(const [key,preset] of Object.entries(presets))$('illumination').add(new Option(preset.name,key))
 $('illumination').onchange=()=>{
   const key=$('illumination').value
   relight(presets[key])
   stage.dataset.light=key
+  updateLightInfo()
   draw()
 }
 relight(presets.evening)
@@ -47,6 +51,7 @@ const corners=groups.filter(g=>g.kind==='floor').flatMap(g=>{
 })
 function syncWalls(){
   const {x,z}=camera.position
+  const beam=presets[$('illumination').value].sun
   const blocked={west:x<0,east:x>w,south:z>0,north:-z>l,entry:x>e||-z<room.step||-z>room.entryEnd}
   for(const g of groups) {
     if(g.kind==='ceiling')g.node.visible=showTop
@@ -55,6 +60,7 @@ function syncWalls(){
       g.node.visible=wallMode===1||(wallMode===0&&!blocked[id])||g.kind==='joint'&&(g.open>0||selected===g)
     }
   }
+  shadeShell(!!beam)
   $('walls').querySelector('span').textContent=['自动墙','全墙','无墙'][wallMode]
   $('walls').classList.toggle('active',wallMode!==2)
   $('ceiling').classList.toggle('active',showTop)
@@ -73,9 +79,29 @@ function draw(){
   })
 }
 const target=vector(e/2,l/2,600)
+const viewpoint=$('viewpoint')
+for(const [i,v] of (data.views||[]).entries())viewpoint.add(new Option(v.name,i))
+viewpoint.onchange=()=>initView('inside')
+function updateLightInfo(){
+  const beam=presets[$('illumination').value].sun
+  const info=$('sunInfo')
+  info.hidden=!beam&&!(mode==='plan'&&room.orientation)
+  if(info.hidden)return
+  const {windowAzimuth,northYaw}=room.orientation
+  const label='窗朝'+directions(sunlight,windowAzimuth)
+  info.textContent=beam?label+' · 光源 '+beam.azimuth+'° / 高度 '+beam.altitude+'° · 示意':label+' · '+windowAzimuth+'°'
+  if(mode==='plan'){
+    const arrow=document.createElement('b')
+    arrow.textContent='↑'
+    arrow.style.transform='rotate('+northYaw+'deg)'
+    info.prepend(arrow,'北　')
+  }
+}
 function initView(view){
+  viewpoint.hidden=view!=='inside'||viewpoint.length<2
   if(view!=='plan')walk.close()
   mode=view
+  updateLightInfo()
   outline.visible=!inside()
   clearMeasure()
   controls?.dispose()
@@ -100,7 +126,7 @@ function initView(view){
     controls.touches.ONE=T.TOUCH.PAN
   } else if(inside()){
     controls.enabled=false
-    const v=data.views?.[view==='seat'?1:0]
+    const v=data.views?.[view==='seat'?1:Number(viewpoint.value)]
     const eye=v?.eye||(view==='seat'?[w*.84,l*.25,1120]:[w*.43,l*.84,1500])
     const aim=v?.target||(view==='seat'?[0,l*.25,1200]:[w*.5,0,990])
     camera.fov=v?.fov||68
@@ -353,6 +379,7 @@ const inspector=inspection(data,movable,select,(item,dx,dy)=>{
 },walk,snapshot)
 const detail=details(groups,root,{current:()=>selected,edit,notify,free:inspector.free,record,snapshot,sync:syncPanel,draw})
 const {place}=detail
+const shadeShell=shellShadows(groups,root)
 
 // Surface measurement. Distances are taken directly in scene units.
 const ray=new T.Raycaster(), markers=new T.Group()
@@ -508,7 +535,7 @@ function loadLayout(obj){
   const old=snapshot()
   apply(rows)
   record(old)
-  notify(schema.legacy(obj)?'已迁移旧方案，新增物品按初始位置放置':'布局已载入，可撤销')
+  notify(schema.revision(obj)?'已按新版台面调整跟随物品，请检查摆放':schema.legacy(obj)?'已迁移旧方案，新增物品按初始位置放置':'布局已载入，可撤销')
 }
 // Two read-only views share one camera. Leaving always returns to the draft
 // without adding a history entry or publishing either layout.
@@ -551,7 +578,7 @@ $('baseline').onclick=()=>compare('原始布局',initial)
 function listSlots(){
   const list=$('slots')
   list.replaceChildren()
-  for(const previous of [...data.previous||[],...data.compatible||[]]){
+  for(const previous of [...data.previous||[],...data.compatible||[],...(data.surfaceRevisions||[]).map(r=>r.scene)]){
     try{
       const old=JSON.parse(localStorage.getItem('home.layouts.'+previous)||'[]')
       for(const doc of old){

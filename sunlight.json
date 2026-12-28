@@ -1,0 +1,9 @@
+{
+  "altitude": 32,
+  "positions": {"sunLeft": -45, "sunFront": 0, "sunRight": 45},
+  "directions": ["正北", "东北", "正东", "东南", "正南", "西南", "正西", "西北"],
+  "color": "#fff0d1",
+  "energy": 6.2,
+  "watts": {"main": 0, "desk": 0, "entry": 0, "window": 128},
+  "web": {"key": 3.9, "ambient": 1.52, "bulb": 0, "window": 0.8}
+}

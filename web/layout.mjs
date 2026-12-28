@@ -20,18 +20,41 @@ export function toWorld(p,owner) {
   return {...p,pos:[u+c*x-s*y,v+s*x+c*y,w+z],yaw:p.yaw+owner.yaw}
 }
 
+// Rotated local bounds may be asymmetric when the prop's origin is off centre.
+export function surfaceLimits([x0,y0,x1,y1],[w,d],yaw) {
+  const a=yaw*Math.PI/180,c=Math.cos(a),s=Math.sin(a)
+  const xs=[],ys=[]
+  for(const x of [x0,x1])for(const y of [y0,y1]){
+    xs.push(x*c-y*s)
+    ys.push(x*s+y*c)
+  }
+  return [-w/2-Math.min(...xs),w/2-Math.max(...xs),-d/2-Math.min(...ys),d/2-Math.max(...ys)]
+}
+
+function refit({pos,yaw},footprint,surface) {
+  const bounds=surfaceLimits(footprint,surface,yaw)
+  function fit(value,lo,hi) {
+    if(lo>hi+1e-6)throw Error('物品超出新版台面，请在原方案中先解除跟随')
+    const inset=Math.min(6,(hi-lo)/2)
+    return value<lo ? lo+inset : value>hi ? hi-inset : value
+  }
+  return [fit(pos[0],bounds[0],bounds[1]),fit(pos[1],bounds[2],bounds[3]),surface[2]]
+}
+
 export function layoutSchema(data,key) {
   const items=data.groups.filter(g=>['furniture','prop','joint'].includes(g.kind))
   const props=items.filter(g=>g.kind!=='furniture')
   const version=props.length?2:1
-  const supports=new Set(items.filter(g=>g.kind==='furniture'&&g.surface).map(g=>g.id))
+  const supports=new Map(items.filter(g=>g.kind==='furniture'&&g.surface).map(g=>[g.id,g.surface]))
+  const revision=doc=>doc.version===version&&doc.scene!==key&&data.surfaceRevisions?.find(r=>r.scene===doc.scene)
   const legacy=doc=>doc.version===1&&data.previous?.includes(doc.scene)
   const compatible=doc=>doc.version===version&&data.compatible?.includes(doc.scene)
   function read(doc,allowLegacy=false) {
     if(doc?.units!=='mm'||!Array.isArray(doc.groups))throw Error('布局格式或单位无效')
+    const change=allowLegacy&&revision(doc)
     let rows=doc.groups
     if(allowLegacy&&legacy(doc))rows=[...rows,...props.map(original)]
-    else if(doc.version!==version||(doc.scene!==key&&!(allowLegacy&&compatible(doc))))throw Error('场景或布局版本不匹配')
+    else if(doc.version!==version||(doc.scene!==key&&!change&&!(allowLegacy&&compatible(doc))))throw Error('场景或布局版本不匹配')
     const map=new Map(rows.map(row=>[row.id,row]))
     if(map.size!==items.length||rows.length!==items.length)throw Error('物品清单不完整或重复')
     return items.map(g=>{
@@ -46,10 +69,11 @@ export function layoutSchema(data,key) {
         throw Error('位置或角度无效')
       if(g.kind==='prop'){
         if(parent!==null&&(g.floorOnly||!supports.has(parent)))throw Error('关联的台面无效')
-        return {id,pos:[...pos],yaw,parent}
+        const next=parent&&change?.parents?.includes(parent)?refit(row,g.footprint,supports.get(parent)):[...pos]
+        return {id,pos:next,yaw,parent}
       }
       return {id,pos:[...pos],yaw}
     })
   }
-  return {version,read,legacy}
+  return {version,read,legacy,revision}
 }

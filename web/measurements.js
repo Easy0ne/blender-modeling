@@ -67,7 +67,8 @@ export function measurements(data,key){
   const items=data.checks
   if(!items?.length)return
   const modal=$('measurements'),field=$('actual'),store='home.checks.'+key
-  let values=new Map(),index=0,scale=1
+  let values=new Map(items.filter(item=>Number.isFinite(item.measured)).map(item=>[item.id,item.measured]))
+  let index=0,scale=1
   const note=msg=>$('surveyNote').textContent=msg
   const tip='仅在此浏览器记录原貌读数。请导出备份，复尺不会改动布局或模型。'
   note(tip)

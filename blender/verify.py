@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from math import radians
+from math import radians, sin, cos
 
 import bpy
 from mathutils import Vector
@@ -31,6 +31,19 @@ for g in data['groups']:
     assert o.hide_select == (g['kind'] not in ('furniture','prop','joint'))
     assert (o.parent.get('home_id') if o.parent else None) == g.get('parent')
     assert o.data.vertices and not o.data.validate()
+    if g.get('measuredSize'):
+        assert (o.dimensions*1000 - Vector(g['measuredSize'])).length < .01
+        print('Measured XYZ (mm)', o.dimensions*1000)
+        if g.get('surface'):
+            width, depth, height = g['surface']
+            for prop in o.children:
+                if prop.get('home_kind') != 'prop':
+                    continue
+                # Check vertices in support-local space, including off-centre and rotated props.
+                vertices = [(prop.matrix_local @ v.co)*1000 for v in prop.data.vertices]
+                assert abs(min(p.z for p in vertices)-height) < .01, prop.name
+                assert max(abs(p.x) for p in vertices) <= width/2+.01, prop.name
+                assert max(abs(p.y) for p in vertices) <= depth/2+.01, prop.name
     if g['kind'] == 'ceiling':
         assert o.hide_get() and not o.hide_render
 spec = data.get('friheten')
@@ -51,13 +64,29 @@ if scene.get("home_light_presets"):
         lamp = lights[fixture["key"]]
         assert (lamp.location*1000 - Vector(fixture["pos"])).length < .01
         assert abs(lamp.data.size*1000 - fixture["size"]) < .01
-    for key,preset in json.loads(scene['home_light_presets']).items():
+    modes = json.loads(scene['home_light_presets'])
+    if data['room'].get('orientation'):
+        config = json.loads((Path(__file__).resolve().parents[1]/'sunlight.json').read_text())
+        for key, offset in config['positions'].items():
+            sun = modes[key]['sun']
+            assert sun['azimuth'] == (data['room']['orientation']['windowAzimuth']+offset)%360
+            assert sun['altitude'] == config['altitude']
+    for key,preset in modes.items():
         bpy.ops.home.light(preset=key)
         assert scene['home_light'] == key
         for emitter,lamp in lights.items():
             if emitter=='window':
-                assert lamp.visible_glossy == lamp.visible_transmission == (key != 'day')
+                assert lamp.visible_glossy == lamp.visible_transmission == bool(preset['emission'])
             assert abs(lamp.data.energy-preset["watts"][emitter]) < .001
+        if data['room'].get('orientation'):
+            lamp = next(o for o in scene.objects if o.type == 'LIGHT' and o.data.get('home_sun'))
+            sun = preset.get('sun')
+            assert abs(lamp.data.energy - (sun['energy'] if sun else 0)) < .001
+            if sun:
+                az = radians(sun['azimuth'] + data['room']['orientation']['northYaw'])
+                alt = radians(sun['altitude'])
+                ray = lamp.rotation_euler.to_matrix() @ Vector((0,0,-1))
+                assert (ray - Vector((-sin(az)*cos(alt), -cos(az)*cos(alt), -sin(alt)))).length < 1e-5
         assert scene.camera == camera and panel.snapshot(scene) == base
     bpy.ops.home.light(preset=active)
 obj = panel.furniture(scene)[0]

@@ -2,14 +2,14 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 5, 0),
+    "version": (0, 6, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
 }
 
 import json
-from math import degrees, isfinite, radians
+from math import cos, degrees, isfinite, radians, sin
 from pathlib import Path
 
 import bpy
@@ -90,6 +90,25 @@ def set_pose(o, pose):
         o.rotation_euler.x = radians(pose[4])
 
 
+def refit(vals, footprint, surface):
+    """Keep in-bounds offsets. Allow a small inset when bringing overhangs back."""
+    x0, y0, x1, y1 = footprint
+    w, d, height = surface
+    angle = radians(vals[3])
+    c, s = cos(angle), sin(angle)
+    xs, ys = zip(*[(x*c-y*s, x*s+y*c) for x in (x0,x1) for y in (y0,y1)])
+    for i, (span, edge) in enumerate(((xs,w), (ys,d))):
+        lo, hi = -edge/2-min(span), edge/2-max(span)
+        if lo > hi+1e-6:
+            raise ValueError("物品超出新版台面，请在原方案中先解除跟随")
+        inset = min(6, (hi-lo)/2)
+        if vals[i] < lo:
+            vals[i] = lo+inset
+        elif vals[i] > hi:
+            vals[i] = hi-inset
+    vals[2] = height
+
+
 def load_layout(scene, layout):
     """Validate all poses and one-level links before changing the scene."""
     current = snapshot(scene)
@@ -99,10 +118,12 @@ def load_layout(scene, layout):
     rows = layout.get("groups")
     if not isinstance(rows, list):
         raise ValueError("物品清单不完整")
+    changed = next((r["parents"] for r in json.loads(scene.get("home_surface_revisions", "[]"))
+                    if r["scene"] == layout.get("scene") and r["scene"] != current["scene"]), [])
     if layout.get("version") == 1 and layout.get("scene") in json.loads(scene.get("home_previous","[]")):
         rows = rows + [pose_row(o, True) for o in items.values() if o["home_kind"] != "furniture"]
     elif (layout.get("version") != current["version"] or
-          layout.get("scene") not in [current['scene'], *json.loads(scene.get("home_compatible", "[]"))]):
+          not changed and layout.get("scene") not in [current['scene'], *json.loads(scene.get("home_compatible", "[]"))]):
         raise ValueError("布局版本或场景不符，请使用匹配的布局。")
     if len(rows) != len(items):
         raise ValueError("物品清单不完整")
@@ -132,6 +153,8 @@ def load_layout(scene, layout):
                 mount = items.get(target) if isinstance(target, str) else None
                 if not mount or not mount.get("home_surface") or o.get("home_floor_only"):
                     raise ValueError("物品关联无效")
+                if target in changed:
+                    refit(vals, o["home_footprint"], mount["home_surface"])
         poses[key] = (vals, mount)
     for key, (vals, mount) in poses.items():
         obj = items[key]
@@ -139,6 +162,7 @@ def load_layout(scene, layout):
             obj.parent = mount
             obj.matrix_parent_inverse.identity()
         set_pose(obj, vals)
+    return bool(changed)
 
 
 def shared_path(scene):
@@ -168,6 +192,8 @@ def receive(scene, path, manual=False):
     if (not isinstance(doc, dict) or not isinstance(doc.get("revision"), str)
             or not doc["revision"] or not isinstance(doc.get("name"), str)):
         raise ValueError("共享文件格式异常")
+    if doc.get("scene") != scene["geometry_sha256"][:16]:
+        raise ValueError("共享文件属于其他版本，请手动导入旧方案")
     if not manual and scene.get("home_revision") == doc["revision"]:
         return "已接收 · " + doc["name"]
     before = snapshot(scene)
@@ -270,7 +296,9 @@ class HOME_OT_import(bpy.types.Operator, ImportHelper):
 
     def execute(self, context):
         try:
-            load_layout(context.scene, json.loads(Path(self.filepath).read_text(encoding="utf-8-sig")))
+            doc = json.loads(Path(self.filepath).read_text(encoding="utf-8-sig"))
+            if load_layout(context.scene, doc):
+                self.report({'INFO'}, "已按新版台面调整跟随物品，请检查摆放")
         except (OSError, ValueError, KeyError) as exc:
             self.report({'ERROR'}, str(exc))
             return {'CANCELLED'}
@@ -347,21 +375,32 @@ class HOME_OT_action(bpy.types.Operator):
 
 def set_lighting(scene, key):
     preset = json.loads(scene["home_light_presets"])[key]
-    def rgb(name):
-        raw = bytes.fromhex(preset[name][1:])
+    def rgb(color):
+        raw = bytes.fromhex(color[1:])
         return tuple(((v/255+.055)/1.055)**2.4 if v > 10 else v/255/12.92 for v in raw)
     for obj in scene.objects:
-        if obj.type != 'LIGHT' or 'home_emitter' not in obj.data:
+        if obj.type != 'LIGHT':
+            continue
+        if obj.data.get('home_sun'):
+            sun = preset.get('sun')
+            obj.data.energy = sun['energy'] if sun else 0
+            if sun:
+                az, alt = radians(sun['yaw']), radians(sun['altitude'])
+                rays = Vector((-sin(az)*cos(alt), -cos(az)*cos(alt), -sin(alt)))
+                obj.rotation_euler = rays.to_track_quat('-Z', 'Y').to_euler()
+                obj.data.color = rgb(sun['color'])
+            continue
+        if 'home_emitter' not in obj.data:
             continue
         source = obj.data['home_emitter']
         if source == 'window':
             # In Cycles the daylight softbox must not appear in window glass.
-            obj.visible_glossy = obj.visible_transmission = key != 'day'
+            obj.visible_glossy = obj.visible_transmission = bool(preset['emission'])
         obj.data.energy = preset['watts'][source]
-        obj.data.color = rgb('sky' if source == 'window' else 'lamp')
+        obj.data.color = rgb(preset['sky' if source == 'window' else 'lamp'])
     background = scene.world.node_tree.nodes.get('Background')
     if background:
-        background.inputs[0].default_value = (*rgb('sky'), 1)
+        background.inputs[0].default_value = (*rgb(preset['sky']), 1)
         background.inputs[1].default_value = preset['world']
     for obj in scene.objects:
         if obj.get('home_kind') != 'ceiling':
@@ -371,7 +410,7 @@ def set_lighting(scene, key):
                 shader = mat.node_tree.nodes.get('Principled BSDF')
                 if shader:
                     shader.inputs['Emission Strength'].default_value = preset['emission']
-                    shader.inputs['Emission Color'].default_value = (*rgb('lamp'), 1)
+                    shader.inputs['Emission Color'].default_value = (*rgb(preset['lamp']), 1)
     scene['home_light'] = key
 
 
@@ -462,8 +501,19 @@ class HOME_PT_layout(bpy.types.Panel):
                 row.operator("home.action", text=title).action = key
         if scene.get('home_light_presets'):
             row = layout.row(align=True)
-            for name, preset in json.loads(scene['home_light_presets']).items():
+            modes = json.loads(scene['home_light_presets'])
+            for i, (name, preset) in enumerate(modes.items()):
+                if i and i % 3 == 0:
+                    row = layout.row(align=True)
                 row.operator("home.light", text=preset['name'], depress=scene['home_light']==name).preset = name
+            sun = modes[scene['home_light']].get('sun')
+            if sun:
+                layout.label(text=f"方位 {sun['azimuth']:g}° · 高度 {sun['altitude']:g}° · 示意")
+            if scene.get('home_window_azimuth') is not None:
+                for camera in scene.objects:
+                    if camera.type == 'CAMERA' and camera.name.startswith('08 · '):
+                        layout.operator("home.action", text=camera.data.name, icon='CAMERA_DATA').action = 'cam08'
+                        break
             layout.label(text="渲染预览或 F12 查看光照")
         if scene.get('home_checks') and scene['home_checks'] != '[]':
             box = layout.box()

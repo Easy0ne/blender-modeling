@@ -192,7 +192,20 @@ aside{overflow-y:auto}
 #lights select,.actualRow select{background:white;font:inherit;border:0;color:inherit;cursor:pointer}
 #lights select{min-height:34px;font-size:13px}
 #stage[data-light="warm"]{background:radial-gradient(ellipse at center,#fcf5ea,#e2d8c7)}
-#stage[data-light="day"]{background:radial-gradient(ellipse at center,#f9fcff,#e3ebf1)}
+#viewInfo{position:absolute;top:74px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;white-space:nowrap;pointer-events:none}
+#viewpoint,#sunInfo{background:#fffffff2;color:var(--accent);font-family:inherit;font-weight:500;line-height:1.6;border:1px solid #12291e12;border-radius:10px;padding:6px 10px;box-shadow:0 2px 8px #3a33240c}
+#viewpoint{pointer-events:auto;cursor:pointer;font-size:13px}
+#sunInfo{font-size:12px;align-content:center;font-variant-numeric:tabular-nums}
+#sunInfo b{display:inline-block;margin-right:4px;font-size:14px}
+#stage:has(#passage:not([hidden])) #sunInfo{display:none}
+@media(min-width:1230px){
+ #stage:has([data-view="plan"].active) #viewInfo{top:24px;left:auto;right:16px;transform:none}
+}
+@media(max-width:720px){
+ #viewInfo{top:62px;max-width:calc(100% - 140px);width:max-content}
+ #sunInfo{font-size:11px;padding:4px 6px}
+}
+#stage[data-light^="sun"],#stage[data-light="day"]{background:radial-gradient(ellipse at center,#f9fcff,#e3ebf1)}
 #measurements{width:min(724px,95vw);max-height:92dvh}
 #measurements form{float:right}
 #measurements h2{margin:4px 0 14px}

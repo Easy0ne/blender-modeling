@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {motion,toWorld,original} from './layout.mjs'
+import {motion,toWorld,original,surfaceLimits} from './layout.mjs'
 const $=id=>document.getElementById(id)
 const deg=T.MathUtils.degToRad
 const degrees=T.MathUtils.radToDeg
@@ -15,9 +15,8 @@ export function rowFor(g){
 // Compute the permissible origin interval, taking account of eccentric
 // pivots (e.g. a tablet on a stand) and the local rotation on the tabletop.
 function limits(g,owner,yaw){
-  const [w,d]=owner.surface
-  const b=g.bounds.clone().applyMatrix4(new T.Matrix4().makeRotationZ(deg(yaw)))
-  return [-w/2-b.min.x,w/2-b.max.x,-d/2-b.min.y,d/2-b.max.y]
+  const {min,max}=g.bounds
+  return surfaceLimits(g.footprint??[min.x,min.y,max.x,max.y],owner.surface,yaw)
 }
 
 export function onSurface(g,owner,yaw,point,free){

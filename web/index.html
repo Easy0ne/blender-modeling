@@ -10,7 +10,7 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.5</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.6</span>
   <div class="spacer"></div>
   <span id="connection" hidden role="status"></span>
   <label id="lights" title="照明预览，切换不会改动布局"><i data-lucide="lightbulb"></i><select id="illumination" aria-label="照明预览"></select></label>
@@ -33,6 +33,10 @@
       <button data-view="plan"><i data-lucide="square-dashed"></i>俯视</button>
       <button data-view="inside"><i data-lucide="footprints"></i>室内</button>
       <button data-view="seat"><i data-lucide="armchair"></i>坐姿</button>
+    </div>
+    <div id="viewInfo">
+      <select id="viewpoint" aria-label="室内机位" hidden></select>
+      <span id="sunInfo" hidden></span>
     </div>
     <div class="tools tray">
       <button id="walls" title="墙体模式"><i data-lucide="panels-top-left"></i><span></span></button>

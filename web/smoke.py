@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v05/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v06/home.html')
 errors, requests = [], []
 
 
@@ -33,11 +33,27 @@ with sync_playwright() as runner:
     data = json.loads(tab.locator('#data').text_content())
     furniture = [g for g in data['groups'] if g['kind'] == 'furniture']
     assert tab.locator('#list button:visible').count() == len(furniture) > 0
+    if data['room'].get('orientation'):
+        tab.click('[data-view=inside]')
+        if len(data.get('views',[]))>1:
+            index = str(len(data['views'])-1)
+            tab.select_option('#viewpoint', index)
+        for preset in ('sunLeft', 'sunFront', 'sunRight'):
+            tab.select_option('#illumination', preset)
+            assert tab.is_visible('#sunInfo')
+            if len(data.get('views',[]))>1:
+                assert tab.input_value('#viewpoint') == index
+        tab.click('[data-view=overview]')
     for preset in ('day','warm','evening'):
         tab.select_option('#illumination', preset)
         assert tab.get_attribute('#stage','data-light') == preset
     if data.get('checks'):
         tab.click('#survey')
+        for i, item in enumerate(data['checks']):
+            if 'measured' in item:
+                tab.locator('#targets button').nth(i).click()
+                assert float(tab.input_value('#actual')) == item['measured']
+        tab.locator('#targets button').first.click()
         tab.select_option('#units', '10')
         tab.fill('#actual', '42.5')
         tab.click('#record')

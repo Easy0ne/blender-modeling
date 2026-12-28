@@ -45,10 +45,22 @@ def surface(tag, color):
         bs.inputs['Metallic'].default_value=.55
     if tag=='light':
         bs.inputs['Emission Color'].default_value=base
-    if tag=='glass':
+    if tag in ('glass','glazing'):
+        bs.inputs['Roughness'].default_value=.13
         bs.inputs['Metallic'].default_value=.46
         bs.inputs['Transmission Weight'].default_value=.68
         bs.inputs['IOR'].default_value=1.46
+    if tag=='glazing':
+        # Approximate a clear pane for direct illumination. Retain reflection
+        # and refraction on camera rays. Only explicit exterior panes opt in.
+        kind=nodes.new('ShaderNodeLightPath')
+        clear=nodes.new('ShaderNodeBsdfTransparent')
+        clear.inputs[0].default_value=(.9,.9,.9,1)
+        mix=nodes.new('ShaderNodeMixShader')
+        link(kind.outputs['Is Shadow Ray'],mix.inputs[0])
+        link(bs.outputs[0],mix.inputs[1])
+        link(clear.outputs[0],mix.inputs[2])
+        link(mix.outputs[0],nodes.get('Material Output').inputs['Surface'])
     if tag in ('linen','plaid','satin','fabric','wood','tile'):
         cloth=tag not in ('wood','tile')
         bs.inputs['Roughness'].default_value={'satin':.39,'wood':.42,'tile':.18}.get(tag,.81)
@@ -180,6 +192,8 @@ def mesh_group(group, col, profiles):
     o['依据']=group['source']
     if 'surface' in group:
         o['home_surface']=group['surface']
+    if 'footprint' in group:
+        o['home_footprint']=group['footprint']
     if group['kind'] in ('joint','prop'):
         o['home_mount']=group['parent'] or ''
         if group.get('floorOnly'):o['home_floor_only']=True
@@ -218,6 +232,23 @@ def setup_lighting(scene,data,col):
         aim(obj,eye,target)
         obj.hide_set(True)
     presets=json.loads((Path(__file__).resolve().parent.parent/'lighting.json').read_text())
+    orientation=room.get('orientation')
+    if orientation:
+        config=json.loads((Path(__file__).resolve().parent.parent/'sunlight.json').read_text())
+        scene['home_window_azimuth']=orientation['windowAzimuth']
+        for key,offset in config['positions'].items():
+            azimuth=(orientation['windowAzimuth']+offset)%360
+            name=config['directions'][int((azimuth+22.5)//45)%8]+'光'
+            presets[key]=dict(presets['day'], name=name, watts=config['watts'], web=config['web'],
+                              sun=dict(azimuth=azimuth, yaw=azimuth+orientation['northYaw'],
+                                       altitude=config['altitude'], color=config['color'], energy=config['energy']))
+        lamp=bpy.data.lights.new('太阳 · 方位示意','SUN')
+        lamp.energy=0
+        lamp.angle=radians(1.5)
+        lamp['home_sun']=True
+        sun=bpy.data.objects.new(lamp.name,lamp)
+        col.objects.link(sun)
+        sun.hide_set(True)
     scene['home_light_presets']=json.dumps(presets)
     scene['home_light']='evening'
     for mat in bpy.data.materials:
@@ -312,6 +343,7 @@ def main():
     props=collection('05  独立物品')
     joints=collection('06  门窗与抽屉')
     objects={}
+    s['home_surface_revisions']=json.dumps(data.get('surfaceRevisions',[]))
     s['home_compatible']=json.dumps(data.get('compatible',[]))
     s['home_checks']=json.dumps(data.get('checks',[]),ensure_ascii=False)
     s['home_previous']=json.dumps(data.get('previous',[]))
@@ -347,7 +379,7 @@ def main():
     note=bpy.data.texts.new("起步说明.txt")
     note.write("俯视图中点选整件家具，G 移动，R 旋转。Z 高度默认锁定。另存副本试摆。\n"
                "顶面仅在视图中隐藏，渲染时自动显示。F12 从活动相机渲染。\n"
-               "请安装 v0.5 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
+               "请安装 v0.6 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
     bpy.ops.wm.save_as_mainfile(filepath=str(opts.output.resolve()),compress=True)
 if __name__=='__main__':
     main()

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {sunDirection} from './sun.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
@@ -109,7 +110,7 @@ export function model(data,scene) {
     }
     for(const [tag,parts] of byMat){
       if(!materials.has(tag)){
-        const metal=tag==='metal', glass=tag==='glass'
+        const metal=tag==='metal', glass=tag==='glass'||tag==='glazing'
         const params={vertexColors:true,roughness:metal?.38:.86,metalness:metal?.16:0}
         if(tag==='wood'||tag==='tile')Object.assign(params,{map:grainMap(tag==='wood'),roughness:tag==='wood'?.49:.23})
         if(['fabric','plaid','satin','linen'].includes(tag))Object.assign(params,{
@@ -119,7 +120,7 @@ export function model(data,scene) {
         materials.set(tag,new T.MeshStandardMaterial(params))
       }
       const mesh=new T.Mesh(mergeGeometries(parts),materials.get(tag))
-      mesh.castShadow=!['floor','ceiling'].includes(g.kind)&&tag!=='glass'
+      mesh.castShadow=!['floor','ceiling'].includes(g.kind)&&!['glass','glazing'].includes(tag)
       mesh.receiveShadow=true
       node.add(mesh)
     }
@@ -144,6 +145,33 @@ export function model(data,scene) {
   }
   root.updateMatrixWorld()
   return {groups,movable,root,materials}
+}
+
+// Cutaway views hide the shell for picking and viewing. In directional
+// sunlight its opaque parts must still shade the room, even in plan view.
+export function shellShadows(groups,root) {
+  const material=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false})
+  const shell=groups.filter(g=>g.kind==='wall'||g.wall||g.kind==='ceiling').map(g=>{
+    const proxy=new T.Group(),opaque=g.node.children.filter(m=>m.isMesh&&!m.material.transparent)
+    for(const mesh of opaque){
+      const shadow=new T.Mesh(mesh.geometry,material)
+      shadow.castShadow=true
+      shadow.raycast=()=>{}
+      proxy.add(shadow)
+    }
+    root.add(proxy)
+    return {g,proxy,opaque}
+  })
+  return enabled=>{
+    for(const {g,proxy,opaque} of shell){
+      if(g.kind==='ceiling')for(const m of opaque)m.castShadow=enabled
+      proxy.visible=enabled&&!g.node.visible
+      if(proxy.visible){
+        proxy.position.copy(g.node.position)
+        proxy.quaternion.copy(g.node.quaternion)
+      }
+    }
+  }
 }
 
 export function lighting(scene,{room,lights=[]},materials) {
@@ -181,10 +209,12 @@ export function lighting(scene,{room,lights=[]},materials) {
   ground.position.y=-112
   ground.receiveShadow=true
   scene.add(ground)
-  return ({lamp,sky,web,emission})=>{
+  return ({lamp,sky,web,emission,sun:beam})=>{
     const day=!emission
-    sun.position.set(day ? w*.35 : w*.9,day ? 5600 : 8800,day ? 8100 : -l*.21)
-    sun.color.set(day?sky:lamp)
+    ground.visible=!beam
+    if(beam)sun.position.copy(sun.target.position).addScaledVector(new T.Vector3(...sunDirection(beam)),l*2)
+    else sun.position.set(day ? w*.35 : w*.9,day ? 5600 : 8800,day ? 8100 : -l*.21)
+    sun.color.set(beam?.color??(day?sky:lamp))
     sun.intensity=web.key
     fill.intensity=day ? .42 : .21
     fill.color.set(day?sky:lamp)
@@ -195,12 +225,14 @@ export function lighting(scene,{room,lights=[]},materials) {
       bulb.color.set(key==='window'?sky:lamp)
       bulb.intensity=1e6*(key==='window'?web.window:web.bulb*({main:1,desk:.51,entry:.19}[key]??0))
     }
-    const light=materials.get('light'),glass=materials.get('glass')
+    const light=materials.get('light')
     if(light){
       light.emissive.set(lamp)
       light.emissiveIntensity=emission*.27
     }
-    if(glass){
+    for(const tag of ['glass','glazing']){
+      const glass=materials.get(tag)
+      if(!glass)continue
       glass.opacity=day ? .44 : .93
       glass.color.set(day?0xffffff:0x54616a)
     }

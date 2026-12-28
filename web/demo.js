@@ -3,7 +3,7 @@ const box = (pos,size,color,r=0) => ({type:'box',pos,size,color,r,mat:'plain',ro
 const group = (kind,id,name,pos,...parts) => ({kind,id,name,pos,parts,yaw:0,source:'虚构示例'})
 const oak='#bd9163', mint='#498e82', wall='#eee8db'
 export default {
-  demo:true,room:{width:4200,length:4500,height:2700},
+  demo:true,room:{width:4200,length:4500,height:2700,orientation:{windowAzimuth:225,northYaw:-45}},
   checks:[
     {id:'example',title:'示例茶几长边',note:'虚构示例。沿桌面长边量两端外沿，仅用于试用复尺功能。',
       source:'示例',view:'俯视',rects:[[0,0,1300,700,'茶几']],start:[0,0],end:[1300,0]},
