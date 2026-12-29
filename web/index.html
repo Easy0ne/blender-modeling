@@ -10,7 +10,7 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.7</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.8</span>
   <div class="spacer"></div>
   <span id="connection" hidden role="status"></span>
   <label id="lights" title="照明预览，切换不会改动布局"><i data-lucide="lightbulb"></i><select id="illumination" aria-label="照明预览"></select></label>
@@ -43,10 +43,40 @@
     </div>
     <div id="viewInfo">
       <select id="viewpoint" aria-label="室内机位" hidden></select>
+      <select id="seatpoint" aria-label="跟随座位" hidden></select>
+      <span id="studyNote" hidden></span>
       <span id="sunInfo" hidden></span>
       <label id="sunAdjust" hidden>高度角 <input type="range" id="altitude" min="10" max="70" step="1">
         <output id="sunAngle" for="altitude"></output><button id="sunReset" title="恢复默认高度角" aria-label="恢复默认高度角"><i data-lucide="rotate-ccw"></i></button>
       </label>
+    </div>
+    <div id="options">
+      <button id="settings" aria-label="视图设置" aria-controls="lookPanel" aria-expanded="false" title="视图设置"><i data-lucide="sliders-horizontal"></i><span>视图</span></button>
+      <div id="lookPanel" hidden>
+        <h3>视图设置</h3>
+        <label>画质<select id="quality">
+          <option value="fast">轻快</option><option value="normal" selected>标准</option><option value="fine">精细</option>
+        </select></label>
+        <p id="qualityHint"></p>
+        <div id="calibration" hidden>
+          <label>坐姿眼高<output for="seatHeight" id="eyeText"></output></label>
+          <input type="range" id="seatHeight" min="80" max="155" value="113" aria-label="坐姿眼高（厘米）">
+          <p>从地面量到眼睛。视角随座位移动、转向。</p>
+        </div>
+        <div id="lens" hidden>
+          <label>垂直视角<output for="fov" id="fovText"></output></label>
+          <input type="range" id="fov" min="30" max="100" aria-label="垂直视角（度）">
+        </div>
+        <div id="study" hidden>
+          <label>模拟阳台遮阳<input type="checkbox" id="balcony"></label>
+          <div id="depthRow" hidden>
+            <label>假设进深<output for="depth" id="depthText"></output></label>
+            <input id="depth" type="range" min="60" max="240" step="5" value="120" aria-label="假设阳台进深（厘米）">
+          </div>
+          <p>楼板和栏杆未实测。选直射光比较阴影，模拟部分不计入布局和通道。</p>
+        </div>
+        <footer><button id="viewReset">恢复默认</button><button id="viewDone" class="solid">完成</button></footer>
+      </div>
     </div>
     <div class="roamOnly" id="mapTray">
       <div id="roamMap" title="点绿色区域切换站位">

@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 
 web = Path(__file__).resolve().parent
-pack = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else web.parent/'private/v07'
+pack = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else web.parent/'private/v08'
 blender = web.parent/'blender'
 
 
@@ -23,6 +23,7 @@ def test_save(url, home):
         errors = []
         tab.on('pageerror', lambda e: errors.append(str(e)))
         tab.set_default_timeout(60000)
+        tab.set_default_navigation_timeout(180000)
         tab.goto(url)
         tab.locator('#list button:visible').first.click()
         field = tab.locator('#px')

@@ -5,6 +5,8 @@ import {directions,lightModes} from './sun.js'
 import {details,rowFor} from './details.js'
 import {layoutSchema,original} from './layout.mjs'
 import {passage} from './passage.js'
+import {seatTracker} from './interior.js'
+import {viewSettings} from './view-settings.js'
 import {roaming} from './roam.js'
 import {savedLayouts} from './sync.js'
 import {contactShading} from "./ambient.js"
@@ -12,7 +14,7 @@ import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createIcons,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList,Navigation } from 'lucide'
+  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList,Navigation,SlidersHorizontal } from 'lucide'
 import {inspection} from './inspection.js'
 import {model,lighting,shellShadows,skyDome} from './model.js'
 const $=id=>document.getElementById(id)
@@ -24,11 +26,10 @@ if(!context){$('unsupported').hidden=false;throw Error('WebGL 2 unavailable')}
 const renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:true})
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFSoftShadowMap
-renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.75))
 stage.append(canvas)
 const {groups,movable,root,materials}=model(data,scene)
 const presets=lightModes(baseLights,sunlight,room.orientation)
-const relight=lighting(scene,data,materials)
+const {relight,resolution}=lighting(scene,data,materials)
 const backdrop=skyDome(scene)
 const altitude=$('altitude')
 altitude.value=sunlight.altitude
@@ -78,23 +79,33 @@ function syncWalls(){
   $('ceiling').classList.toggle('active',showTop)
 }
 const shade=contactShading(renderer,scene)
+const settings=viewSettings({scene,renderer,groups,data,draw,resize,changeFov,resolution})
+let trackSeat=null
 let dirty=false,redrawTimer
 function draw(){
   if(dirty)return
   dirty=true
   requestAnimationFrame(()=>{
     dirty=false
+    trackSeat?.(settings.height())
     syncWalls()
     backdrop(camera,inside(),!presets[$('illumination').value].emission)
     if(mode==='roam')tour.paint()
     renderer.render(scene,camera)
     clearTimeout(redrawTimer)
-    if(mode!=='plan'&&!tour.moving())redrawTimer=setTimeout(()=>shade(camera),180)
+    if(mode!=='plan'&&!tour.moving())redrawTimer=setTimeout(()=>{
+      if(!dirty&&!gesture)settings.settle(camera,shade,inside())
+    },220)
   })
 }
 const target=vector(e/2,l/2,600)
 const viewpoint=$('viewpoint')
-for(const [i,v] of (data.views||[]).entries())viewpoint.add(new Option(v.name,i))
+const seatpoint=$('seatpoint')
+for(const [i,v] of (data.views||[]).entries()){
+  viewpoint.add(new Option(v.name,i))
+  if(v.anchor)seatpoint.add(new Option(v.name,i))
+}
+seatpoint.onchange=()=>initView('seat')
 viewpoint.onchange=()=>initView('inside')
 function updateLightInfo(){
   const beam=presets[$('illumination').value].sun
@@ -129,8 +140,10 @@ function initView(view){
   }
   if(mode==='roam')tour.end()
   document.body.classList.toggle('roaming',entering)
-  renderer.shadowMap.autoUpdate=!entering
+  renderer.shadowMap.autoUpdate=!['inside','seat','roam'].includes(view)
   renderer.shadowMap.needsUpdate=true
+  trackSeat=null
+  seatpoint.hidden=view!=='seat'||seatpoint.length<2
   viewpoint.hidden=view!=='inside'||viewpoint.length<2
   if(view!=='plan')walk.close()
   mode=view
@@ -159,12 +172,16 @@ function initView(view){
     controls.touches.ONE=T.TOUCH.PAN
   } else if(inside()){
     controls.enabled=false
-    const v=data.views?.[view==='seat'?1:entering?0:Number(viewpoint.value)]
+    const v=data.views?.[view==='seat'?Number(seatpoint.value||1):entering?0:Number(viewpoint.value)]
     const eye=v?.eye||(view==='seat'?[w*.84,l*.25,1120]:[w*.43,l*.84,1500])
     const aim=v?.target||(view==='seat'?[0,l*.25,1200]:[w*.5,0,990])
     camera.fov=v?.fov||68
     camera.position.copy(vector(...eye))
     camera.lookAt(vector(...aim))
+    if(!entering&&v?.anchor){
+      const owner=movable.find(g=>g.id===v.anchor)
+      if(owner)trackSeat=seatTracker(v,owner,camera)
+    }
     if(entering){
       camera.fov=65
       if(start){
@@ -190,6 +207,7 @@ function initView(view){
     camera.position.copy(target).addScaledVector(toward,distance)
   }
   camera.updateProjectionMatrix()
+  settings.view(!!trackSeat,inside()?camera.fov:null)
   if(!inside())controls.update()
   controls.addEventListener('change',draw)
   document.querySelectorAll('[data-view]').forEach(el=>el.classList.toggle('active',el.dataset.view===mode))
@@ -198,6 +216,8 @@ function initView(view){
 }
 function resize(){
   const {clientWidth:width,clientHeight:height}=stage
+  const ratio=settings.scale(width,height)
+  if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio)
   renderer.setSize(width,height,false)
   if(!camera)return
   if(camera.isOrthographicCamera){
@@ -207,8 +227,14 @@ function resize(){
   camera.updateProjectionMatrix()
   draw()
 }
+function changeFov(value){
+  camera.fov=value
+  settings.fov(value)
+  camera.updateProjectionMatrix()
+  draw()
+}
 function zoom(k){
-  if(inside())camera.fov=T.MathUtils.clamp(camera.fov/k,30,100)
+  if(inside())return changeFov(T.MathUtils.clamp(camera.fov/k,30,100))
   else if(camera.isOrthographicCamera)camera.zoom=T.MathUtils.clamp(camera.zoom*k,.3,16)
   else{
     const d=camera.position.clone().sub(controls.target)
@@ -221,8 +247,8 @@ function zoom(k){
 $('plus').onclick=()=>zoom(1.25)
 $('minus').onclick=()=>zoom(.8)
 $('fit').onclick=()=>initView(mode)
-$('walls').onclick=()=>{wallMode=(wallMode+1)%3;draw()}
-$('ceiling').onclick=()=>{showTop=!showTop;draw()}
+$('walls').onclick=()=>{renderer.shadowMap.needsUpdate=true;wallMode=(wallMode+1)%3;draw()}
+$('ceiling').onclick=()=>{renderer.shadowMap.needsUpdate=true;showTop=!showTop;draw()}
 document.querySelectorAll('[data-view]').forEach(el=>el.onclick=()=>initView(el.dataset.view))
 new ResizeObserver(resize).observe(stage)
 function hint(){
@@ -326,6 +352,8 @@ const outline=new T.LineLoop(new T.BufferGeometry(),new T.LineBasicMaterial({col
 outline.raycast=()=>{}
 outline.renderOrder=80
 function syncPanel(){
+  // A layout edit can invalidate indoor shadows even if the camera never moved.
+  renderer.shadowMap.needsUpdate=true
   const g=selected
   $('clear').hidden=$('focus').hidden=!g
   $('edit').hidden=!g||g.kind==='joint'
@@ -474,7 +502,7 @@ canvas.addEventListener('pointerdown',ev=>{
     return
   }
   setRay(ev)
-  const hit=ray.intersectObjects(groups.filter(g=>g.node.visible&&g.node.parent===root).map(g=>g.node),true)[0]
+  const hit=ray.intersectObjects(groups.filter(g=>g.kind!=='study'&&g.node.visible&&g.node.parent===root).map(g=>g.node),true)[0]
   let item=hit?.object.parent.userData.item
   if(kind==='furniture'&&item?.node.parent.userData.item?.kind==='furniture')item=item.node.parent.userData.item
   const start={pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,moved:false}
@@ -696,7 +724,7 @@ $('file').onchange=async ev=>{
 }
 createIcons({icons:{Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList,Navigation}})
+  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList,Navigation,SlidersHorizontal}})
 resize()
 initView('overview')
 syncPanel()

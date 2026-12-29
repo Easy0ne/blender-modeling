@@ -41,6 +41,22 @@ def surface(tag, color):
     mat.diffuse_color=base
     bs.inputs['Base Color'].default_value=base
     bs.inputs['Roughness'].default_value={'metal':.34,'tile':.25,'glass':.13,'fabric':.8,'wood':.47}.get(tag,.57)
+    if tag == 'plaster':
+        # Fine roller stipple at a fixed physical scale, independent of wall length.
+        tex = nodes.new('ShaderNodeTexCoord')
+        tex.location = (-760, 0)
+        grain = nodes.new('ShaderNodeTexNoise')
+        grain.location = (-540, 0)
+        grain.inputs['Scale'].default_value = 420
+        grain.inputs['Detail'].default_value = 2.5
+        link(tex.outputs['Object'], grain.inputs['Vector'])
+        bump = nodes.new('ShaderNodeBump')
+        bump.location = (-220, 0)
+        bump.inputs['Strength'].default_value = .23
+        bump.inputs['Distance'].default_value = .00024
+        link(grain.outputs['Fac'], bump.inputs['Height'])
+        link(bump.outputs[0], bs.inputs['Normal'])
+        bs.inputs['Roughness'].default_value = .82
     if tag in ('keys','lacquer'):
         bs.inputs['Roughness'].default_value=.34 if tag=='keys' else .45
         bs.inputs['Coat Weight'].default_value=.2
@@ -100,14 +116,14 @@ def surface(tag, color):
         mapping=nodes.new('ShaderNodeVectorMath')
         mapping.location=(-865,0)
         mapping.operation='MULTIPLY'
-        mapping.inputs[1].default_value={'wood':(9,.5,7),'tile':(1.4,1.25,1)}.get(tag,(1,1,1))
+        mapping.inputs[1].default_value={'wood':(9,.5,7),'tile':(.82,1.38,1)}.get(tag,(1,1,1))
         link(tc.outputs['Object'],mapping.inputs[0])
         noise=nodes.new('ShaderNodeTexNoise')
         noise.location=(-645,0)
         link(mapping.outputs[0],noise.inputs['Vector'])
-        noise.inputs['Scale'].default_value={'wood':8,'tile':4.9}.get(tag,270)
+        noise.inputs['Scale'].default_value={'wood':8,'tile':3.7}.get(tag,270)
         noise.inputs['Detail'].default_value=5
-        noise.inputs['Distortion'].default_value=1.4 if tag=='tile' else .46
+        noise.inputs['Distortion'].default_value=.79 if tag=='tile' else .46
         ramp=nodes.new('ShaderNodeValToRGB')
         ramp.location=(-380,80)
         link(noise.outputs['Fac'],ramp.inputs[0])
@@ -117,10 +133,17 @@ def surface(tag, color):
         if tag=='tile':
             # Thin, irregular calcite seams in the stone. The scale uses metres.
             for k in (.386,.605):
-                for delta,amount in ((-.009,.84),(0,1.88),(.008,1.07)):
+                for delta,amount in ((-.013,.86),(-.002,1.52),(0,2.1),(.006,1.22),(.017,1.05)):
                     ramp.color_ramp.elements.new(k+delta).color=tuple(c*amount for c in base[:3])+(1,)
-            bs.inputs['Coat Weight'].default_value=.17
-            bs.inputs['Coat Roughness'].default_value=.145
+            # The veins modulate a satin polish, leaving the geometric top at zero.
+            polish=nodes.new('ShaderNodeMapRange')
+            polish.location=(-380,-200)
+            polish.inputs['To Min'].default_value=.15
+            polish.inputs['To Max'].default_value=.36
+            link(noise.outputs['Fac'],polish.inputs['Value'])
+            link(polish.outputs[0],bs.inputs['Roughness'])
+            bs.inputs['Coat Weight'].default_value=.25
+            bs.inputs['Coat Roughness'].default_value=.13
         link(ramp.outputs[0],bs.inputs['Base Color'])
         if tag!='tile':
             bump=nodes.new('ShaderNodeBump')
@@ -275,7 +298,7 @@ def sky_backdrop(world):
     link(mix.outputs[0],nodes.get('World Output').inputs[0])
 
 
-def setup_lighting(scene,data,col):
+def setup_lighting(scene,data,col,objects):
     room=data['room']
     x=room['width']/2
     y=room['step']/2
@@ -346,6 +369,16 @@ def setup_lighting(scene,data,col):
         cam.lens=cam.sensor_height/(2*tan(radians(v['fov'])/2))
         cam.clip_start=.03
         aim(obj,v['eye'],v['target'])
+        if v.get('anchor'):
+            # Parent only cameras tied to a seat. Rest coordinates in the shared
+            # file remain world millimetres, even when the sofa starts rotated.
+            owner=objects[v['anchor']]
+            assert owner['home_kind']=='furniture'
+            inv=owner.rotation_euler.to_matrix().transposed()
+            obj.location=inv @ (obj.location-owner.location)
+            obj.rotation_euler=(inv @ obj.rotation_euler.to_matrix()).to_euler()
+            obj.parent=owner
+            obj['home_eye']=True
         obj.hide_set(True)
         if i==0:scene.camera=obj
 
@@ -416,13 +449,17 @@ def main():
     for group in data['groups']:
         col={'ceiling':roof,'furniture':items,'prop':props,'joint':joints}.get(group['kind'],arch)
         obj=objects[group['id']]=mesh_group(group,col,data.get('profiles',{}))
+        if group['kind']=='study':
+            obj['home_study']=group['role']
+            obj.hide_render=obj.hide_viewport=True
+            s['home_study_depth']=data['balcony']['depth']
         if group['id']=='LR01':
             for k,v in data['friheten'].items():obj[k+' (mm)']=v
     for obj in objects.values():
         if obj.get('home_mount'):
             obj.parent=objects[obj['home_mount']]
     if opts.scan:add_scan(opts.scan,data['scanOffset'])
-    setup_lighting(s,data,collection('04  相机与照明'))
+    setup_lighting(s,data,collection('04  相机与照明'),objects)
     bpy.context.view_layer.update()
     for o in roof.objects:o.hide_set(True)
     for screen in bpy.data.screens:

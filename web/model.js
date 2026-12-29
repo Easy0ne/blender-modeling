@@ -23,15 +23,17 @@ function geometry(p,profiles) {
   else throw Error('未知形体 '+p.type)
   if(g.index) g=g.toNonIndexed()
   // Keep physical texture scale consistent across cut tiles and different cushions.
-  if(['wood','tile','fabric','linen','plaid','satin','quilt'].includes(p.mat)){
+  if(['wood','tile','fabric','linen','plaid','satin','quilt','plaster'].includes(p.mat)){
     const {uv,position,normal}=g.attributes
-    const period={wood:640,tile:1330,plaid:400,fabric:270,linen:320,quilt:52,satin:270}[p.mat]
+    const period={wood:640,tile:1760,plaster:190,plaid:400,fabric:270,linen:320,quilt:52,satin:270}[p.mat]
     for(let i=0;i<uv.count;i++){
       const side=Math.abs(normal.getX(i))>.65
       const top=Math.abs(normal.getZ(i))>.65
       const u=(side?position.getY(i):position.getX(i))+p.pos[side?1:0]
       const v=(top?position.getY(i):position.getZ(i))+p.pos[top?1:2]
-      uv.setXY(i,u/period,v/period)
+      // Offset separate slabs, so a vein stops at a grout line.
+      const tile=p.mat==='tile'
+      uv.setXY(i,u/period+(tile?p.pos[1]/839:0),v/period+(tile?p.pos[0]/491:0))
     }
   }
   const c=new T.Color(p.color), arr=new Float32Array(g.attributes.position.count*3)
@@ -67,9 +69,11 @@ function grainMap(wood) {
     const u=i*2*PI/size,v=j*2*PI/size
     const band=sin(u*3+cos(v*2))+sin(v*4+sin(u*5))+.6*cos(u*11+v*7)
     const line=sin(u*38+2*sin(u*6+v)+.7*band)
-    const veins=sin(4*u-3*v+sin(2*u+v)+.45*band+.08*sin(42*u+25*v))
+    const drift=.09*sin(23*u+19*v+band)+.05*cos(47*u-38*v)+.024*sin(92*u+81*v)
+    const veins=sin(3*u-4*v+sin(2*u+v)+.6*band+drift)
+    const crack=sin(4*u+5*v+1.4*band+2*drift)
     const n=wood?232+11*line+6*sin(13*u+band)+5*band:
-      214+9*band+8*sin(3*band+u)+39*Math.exp(-85*veins*veins)
+      209+10*band+7*sin(3*band+u)+34*drift+67*Math.exp(-180*veins*veins)+30*Math.exp(-430*crack*crack)
     const k=(j*size+i)*4
     pixels[k]=pixels[k+1]=pixels[k+2]=Math.min(255,n)
     pixels[k+3]=255
@@ -140,6 +144,7 @@ export function model(data,scene) {
   for(const g of data.groups) {
     const node=new T.Group()
     node.name=g.id
+    if(g.kind==='study')node.visible=false
     const byMat=new Map()
     let largest=0,swatch='#b5b8b0'
     for(const p of g.parts){
@@ -155,6 +160,7 @@ export function model(data,scene) {
         if(tag==='wood'||tag==='tile')Object.assign(params,{map:grainMap(tag==='wood'),roughness:tag==='wood'?.49:.23})
         if(['fabric','plaid','satin','linen'].includes(tag))Object.assign(params,{
           map:tag==='plaid'?noiseMap(true):noise,bumpMap:noise,bumpScale:1.3,roughness:tag==='satin'?.42:.88})
+        if(tag==='plaster')Object.assign(params,{bumpMap:noise,bumpScale:.34,roughness:.83})
         if(tag==='quilt'){
           const map=quiltMap()
           Object.assign(params,{map,bumpMap:map,bumpScale:5})
@@ -163,6 +169,7 @@ export function model(data,scene) {
         if(glass)Object.assign(params,{opacity:.42,transparent:true,depthWrite:false})
         if(tag==='light')Object.assign(params,{emissive:0xffecc8,emissiveIntensity:.8})
         materials.set(tag,new T.MeshStandardMaterial(params))
+        materials.get(tag).userData.finish=tag
       }
       const mesh=new T.Mesh(mergeGeometries(parts),materials.get(tag))
       mesh.castShadow=!['floor','ceiling'].includes(g.kind)&&!['glass','glazing'].includes(tag)
@@ -254,7 +261,13 @@ export function lighting(scene,{room,lights=[]},materials) {
   ground.position.y=-112
   ground.receiveShadow=true
   scene.add(ground)
-  return ({lamp,sky,web,emission,sun:beam})=>{
+  function resolution(size){
+    if(size===sun.shadow.mapSize.x)return
+    sun.shadow.mapSize.set(size,size)
+    sun.shadow.map?.dispose()
+    sun.shadow.map=null
+  }
+  function relight({lamp,sky,web,emission,sun:beam}){
     const day=!emission
     ground.visible=!beam
     if(beam)sun.position.copy(sun.target.position).addScaledVector(new T.Vector3(...sunDirection(beam)),l*2)
@@ -282,4 +295,5 @@ export function lighting(scene,{room,lights=[]},materials) {
       glass.color.set(day?0xffffff:0x54616a)
     }
   }
+  return {relight,resolution}
 }

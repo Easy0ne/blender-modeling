@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 7, 0),
+    "version": (0, 8, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -373,6 +373,28 @@ class HOME_OT_action(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def update_eye(scene, context):
+    for obj in scene.objects:
+        if obj.get('home_eye') and obj.parent:
+            obj.location.z = scene.home_eye_cm * .01 - obj.parent.location.z
+
+
+def update_study(scene, context):
+    base = scene.get('home_study_depth')
+    if not base:
+        return
+    depth = scene.home_depth_cm * 10
+    for obj in scene.objects:
+        role = obj.get('home_study')
+        if not role:
+            continue
+        obj.hide_viewport = obj.hide_render = not scene.home_balcony
+        if role == 'span':
+            obj.scale.y = depth / base
+        elif role == 'edge':
+            obj.location.y = (obj['home_base'][1] - depth + base) * .001
+
+
 def aim_sun(obj, sun, altitude):
     az, alt = radians(sun['yaw']), radians(altitude)
     rays = Vector((-sin(az)*cos(alt), -cos(az)*cos(alt), -sin(alt)))
@@ -508,6 +530,15 @@ class HOME_PT_layout(bpy.types.Panel):
         row.operator("home.sync", text="应用最新版").action = "read"
         if scene.get("home_backup"):
             shared.operator("home.sync", text="切换前后布局", icon='ARROW_LEFTRIGHT').action = 'previous'
+        if scene.camera and scene.camera.get('home_eye'):
+            layout.label(text="跟随座位 · " + scene.camera.parent.name)
+            layout.prop(scene, "home_eye_cm", text="坐姿眼高 (cm)", slider=True)
+        if scene.get('home_study_depth'):
+            box = layout.box()
+            box.prop(scene, "home_balcony", text="模拟阳台遮阳 · 未实测")
+            if scene.home_balcony:
+                box.prop(scene, "home_depth_cm", text="假设进深 (cm)", slider=True)
+                box.label(text="仅比较光影，未计入布局")
         if scene.get("home_plan_camera"):
             layout.operator("home.action", text="布局俯拍 · 可渲染", icon='CAMERA_DATA').action = "camPlan"
         for cmds in ((("above","俯视"),("cam01","室内"),("cam02","坐姿")),
@@ -594,6 +625,9 @@ classes = (HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_
 
 
 def register():
+    bpy.types.Scene.home_eye_cm = bpy.props.IntProperty(default=113, min=80, max=155, update=update_eye)
+    bpy.types.Scene.home_balcony = bpy.props.BoolProperty(default=False, update=update_study)
+    bpy.types.Scene.home_depth_cm = bpy.props.IntProperty(default=120, min=60, max=240, update=update_study)
     bpy.types.Scene.home_altitude = bpy.props.IntProperty(default=32, min=10, max=70, update=update_altitude)
     bpy.types.Scene.home_show_checks = bpy.props.BoolProperty(default=False)
     for cls in classes:
@@ -605,6 +639,9 @@ def register():
 
 
 def unregister():
+    del bpy.types.Scene.home_eye_cm
+    del bpy.types.Scene.home_balcony
+    del bpy.types.Scene.home_depth_cm
     del bpy.types.Scene.home_altitude
     del bpy.types.Scene.home_show_checks
     if bpy.app.timers.is_registered(poll_shared):

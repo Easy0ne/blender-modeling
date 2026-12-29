@@ -94,10 +94,47 @@ if scene.get("home_light_presets"):
     bpy.ops.home.light(preset=active)
     for i,view in enumerate(data.get('views', []), 1):
         bpy.ops.home.action(action=f'cam{i:02}')
-        assert (scene.camera.location*1000 - Vector(view['eye'])).length < .01
-        facing = scene.camera.rotation_euler.to_matrix() @ Vector((0,0,-1))
+        bpy.context.view_layer.update()
+        pose = scene.camera.matrix_world.copy()
+        assert (pose.translation*1000 - Vector(view['eye'])).length < .01
+        assert abs(scene.camera.data.angle_y - radians(view['fov'])) < .00001
+        facing = pose.to_3x3() @ Vector((0,0,-1))
         assert facing.dot((Vector(view['target'])-Vector(view['eye'])).normalized()) > .99999
+        if view.get('anchor'):
+            seat = objs[view['anchor']]
+            assert scene.camera.parent == seat
+            rest = seat.matrix_world.copy()
+            relative = rest.inverted() @ pose
+            seat.location.x += .25
+            seat.rotation_euler.z += radians(90)
+            bpy.context.view_layer.update()
+            moved = seat.matrix_world @ relative
+            assert (scene.camera.matrix_world.translation - moved.translation).length < .00001
+            assert scene.camera.matrix_world.to_quaternion().rotation_difference(moved.to_quaternion()).angle < .0001
+            scene.home_eye_cm = 122
+            bpy.context.view_layer.update()
+            assert abs(scene.camera.matrix_world.translation.z - 1.22) < .00001
+            seat.matrix_world = rest
+            scene.home_eye_cm = 113
+            bpy.context.view_layer.update()
     scene.camera = camera
+    if data.get('balcony'):
+        depth = data['balcony']['depth']
+        studies = [o for o in objs.values() if o.get('home_study')]
+        assert {o['home_study'] for o in studies} == {'span','edge'}
+        assert all(o.hide_viewport and o.hide_render for o in studies)
+        scene.home_balcony = True
+        for cm in (60,240,120):
+            scene.home_depth_cm = cm
+            for obj in studies:
+                assert not obj.hide_render and not obj.hide_viewport
+                if obj['home_study'] == 'span':
+                    assert abs(obj.scale.y * depth - cm*10) < .01
+                else:
+                    assert abs(obj.location.y*1000 - obj['home_base'][1] - depth + cm*10) < .01
+        scene.home_balcony = False
+        assert all(o.hide_viewport and o.hide_render for o in studies)
+    assert panel.snapshot(scene)==base
 obj = panel.furniture(scene)[0]
 bpy.context.view_layer.objects.active = obj
 bpy.ops.home.action(action='left')

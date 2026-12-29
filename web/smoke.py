@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v07/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v08/home.html')
 errors, requests = [], []
 
 
@@ -25,6 +25,7 @@ with sync_playwright() as runner:
     )
     tab = browser.new_page(viewport={'width': 1120, 'height': 740}, accept_downloads=True, device_scale_factor=.75)
     tab.set_default_timeout(60000)
+    tab.set_default_navigation_timeout(180000)
     tab.on("pageerror", lambda err: errors.append(str(err)))
     tab.route("**/*", intercept)
     tab.goto('http://127.0.0.1/')
@@ -33,6 +34,25 @@ with sync_playwright() as runner:
     data = json.loads(tab.locator('#data').text_content())
     furniture = [g for g in data['groups'] if g['kind'] == 'furniture']
     assert tab.locator('#list button:visible').count() == len(furniture) > 0
+    tab.click('#settings')
+    tab.select_option('#quality', 'fast')
+    if data.get('balcony'):
+        assert not tab.is_checked('#balcony')
+        tab.click('#balcony')
+        tab.locator('#depth').fill('150')
+        assert '150 cm' in tab.inner_text('#studyNote')
+        tab.click('#balcony')
+        assert not tab.is_visible('#studyNote')
+    tab.click('#viewDone')
+    if any(view.get('anchor') for view in data.get('views', [])):
+        tab.click('[data-view=seat]')
+        tab.click('#settings')
+        tab.locator('#seatHeight').fill('118')
+        assert tab.inner_text('#eyeText') == '118 cm'
+        tab.locator('#fov').fill('47')
+        assert tab.inner_text('#fovText') == '47°'
+        tab.keyboard.press('Escape')
+        assert not tab.is_visible('#lookPanel') and tab.is_disabled('#undo')
     if data['room'].get('orientation'):
         tab.click('[data-view=inside]')
         if len(data.get('views',[]))>1:
