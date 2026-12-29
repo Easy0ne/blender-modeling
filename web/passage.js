@@ -47,5 +47,5 @@ export function passage(scene,plan,draw) {
     if(dragging)mesh.visible=false
     else render()
   }
-  return {sync,close}
+  return {sync,close,walkMap:()=>state.map(460)}
 }

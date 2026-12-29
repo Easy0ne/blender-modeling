@@ -10,10 +10,16 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.6</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.7</span>
   <div class="spacer"></div>
   <span id="connection" hidden role="status"></span>
   <label id="lights" title="照明预览，切换不会改动布局"><i data-lucide="lightbulb"></i><select id="illumination" aria-label="照明预览"></select></label>
+  <label class="roamOnly eyeLabel">眼高
+    <select id="eyeLevel" aria-label="漫游眼高">
+      <option value="1130">113 cm</option><option value="1550" selected>155 cm</option><option value="1720">172 cm</option>
+    </select>
+  </label>
+  <button id="exitRoam" class="solid roamOnly">退出漫游</button>
   <button id="survey" title="原貌复尺" hidden><i data-lucide="clipboard-list"></i>复尺</button>
   <button title="撤销 (Ctrl/⌘ Z)" id="undo" disabled><i data-lucide="undo-2"></i></button>
   <button title="重做 (Ctrl/⌘ Shift Z)" id="redo" disabled><i data-lucide="redo-2"></i></button>
@@ -33,11 +39,29 @@
       <button data-view="plan"><i data-lucide="square-dashed"></i>俯视</button>
       <button data-view="inside"><i data-lucide="footprints"></i>室内</button>
       <button data-view="seat"><i data-lucide="armchair"></i>坐姿</button>
+      <button data-view="roam"><i data-lucide="navigation"></i>漫游</button>
     </div>
     <div id="viewInfo">
       <select id="viewpoint" aria-label="室内机位" hidden></select>
       <span id="sunInfo" hidden></span>
+      <label id="sunAdjust" hidden>高度角 <input type="range" id="altitude" min="10" max="70" step="1">
+        <output id="sunAngle" for="altitude"></output><button id="sunReset" title="恢复默认高度角" aria-label="恢复默认高度角"><i data-lucide="rotate-ccw"></i></button>
+      </label>
     </div>
+    <div class="roamOnly" id="mapTray">
+      <div id="roamMap" title="点绿色区域切换站位">
+        <img alt="可站立位置和当前朝向" draggable="false">
+        <i id="bearing"></i>
+      </div>
+      <span>点绿色空地换站位</span>
+    </div>
+    <div class="roamOnly" id="padMove" aria-label="按住方向键移动">
+      <button data-move="up" aria-label="前进">↑</button>
+      <button data-move="left" aria-label="向左平移">←</button>
+      <button data-move="down" aria-label="后退">↓</button>
+      <button data-move="right" aria-label="向右平移">→</button>
+    </div>
+    <span id="blocked" role="status" hidden>当前方向有遮挡</span>
     <div class="tools tray">
       <button id="walls" title="墙体模式"><i data-lucide="panels-top-left"></i><span></span></button>
       <button id="ceiling" title="显示或隐藏天花板"><i data-lucide="panel-top"></i>顶面</button>

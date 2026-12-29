@@ -84,11 +84,20 @@ if scene.get("home_light_presets"):
             assert abs(lamp.data.energy - (sun['energy'] if sun else 0)) < .001
             if sun:
                 az = radians(sun['azimuth'] + data['room']['orientation']['northYaw'])
-                alt = radians(sun['altitude'])
-                ray = lamp.rotation_euler.to_matrix() @ Vector((0,0,-1))
-                assert (ray - Vector((-sin(az)*cos(alt), -cos(az)*cos(alt), -sin(alt)))).length < 1e-5
+                for angle in [None, 10, 70, sun['altitude']]:
+                    if angle is not None:
+                        scene.home_altitude = angle
+                    alt = radians(angle or sun['altitude'])
+                    ray = lamp.rotation_euler.to_matrix() @ Vector((0,0,-1))
+                    assert (ray - Vector((-sin(az)*cos(alt), -cos(az)*cos(alt), -sin(alt)))).length < 1e-5
         assert scene.camera == camera and panel.snapshot(scene) == base
     bpy.ops.home.light(preset=active)
+    for i,view in enumerate(data.get('views', []), 1):
+        bpy.ops.home.action(action=f'cam{i:02}')
+        assert (scene.camera.location*1000 - Vector(view['eye'])).length < .01
+        facing = scene.camera.rotation_euler.to_matrix() @ Vector((0,0,-1))
+        assert facing.dot((Vector(view['target'])-Vector(view['eye'])).normalized()) > .99999
+    scene.camera = camera
 obj = panel.furniture(scene)[0]
 bpy.context.view_layer.objects.active = obj
 bpy.ops.home.action(action='left')

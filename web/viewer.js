@@ -5,15 +5,16 @@ import {directions,lightModes} from './sun.js'
 import {details,rowFor} from './details.js'
 import {layoutSchema,original} from './layout.mjs'
 import {passage} from './passage.js'
+import {roaming} from './roam.js'
 import {savedLayouts} from './sync.js'
 import {contactShading} from "./ambient.js"
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createIcons,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList } from 'lucide'
+  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList,Navigation } from 'lucide'
 import {inspection} from './inspection.js'
-import {model,lighting,shellShadows} from './model.js'
+import {model,lighting,shellShadows,skyDome} from './model.js'
 const $=id=>document.getElementById(id)
 const scene=new T.Scene(), stage=$('stage'), data=JSON.parse($('data').textContent)
 const room=data.room, {width:w,length:l,entryEdge:e=w}=room
@@ -28,19 +29,30 @@ stage.append(canvas)
 const {groups,movable,root,materials}=model(data,scene)
 const presets=lightModes(baseLights,sunlight,room.orientation)
 const relight=lighting(scene,data,materials)
+const backdrop=skyDome(scene)
+const altitude=$('altitude')
+altitude.value=sunlight.altitude
 for(const [key,preset] of Object.entries(presets))$('illumination').add(new Option(preset.name,key))
-$('illumination').onchange=()=>{
+function updateLights(){
   const key=$('illumination').value
-  relight(presets[key])
+  const preset=presets[key]
+  relight(preset.sun?{...preset,sun:{...preset.sun,altitude:altitude.valueAsNumber}}:preset)
+  renderer.shadowMap.needsUpdate=true
   stage.dataset.light=key
   updateLightInfo()
   draw()
 }
+$('illumination').onchange=ev=>{updateLights();ev.target.blur()}
+altitude.oninput=updateLights
+altitude.onchange=()=>altitude.blur()
+$('sunReset').onclick=()=>{altitude.value=sunlight.altitude;updateLights()}
 relight(presets.evening)
 measurements(data,$('data').dataset.key)
 let camera,controls,mode,wallMode,showTop,selected,gesture,ruler=false
 const vector=(x,y,z)=>new T.Vector3(x,z,-y)
-const inside=()=>['inside','seat'].includes(mode)
+const inside=()=>['inside','seat','roam'].includes(mode)
+let returnView='overview'
+const tour=roaming(draw,()=>initView(returnView),notify)
 const deg=T.MathUtils.degToRad
 const toDeg=T.MathUtils.radToDeg
 const round=Math.round
@@ -73,9 +85,11 @@ function draw(){
   requestAnimationFrame(()=>{
     dirty=false
     syncWalls()
+    backdrop(camera,inside(),!presets[$('illumination').value].emission)
+    if(mode==='roam')tour.paint()
     renderer.render(scene,camera)
     clearTimeout(redrawTimer)
-    if(mode!=="plan")redrawTimer=setTimeout(()=>shade(camera),130)
+    if(mode!=='plan'&&!tour.moving())redrawTimer=setTimeout(()=>shade(camera),180)
   })
 }
 const target=vector(e/2,l/2,600)
@@ -85,11 +99,13 @@ viewpoint.onchange=()=>initView('inside')
 function updateLightInfo(){
   const beam=presets[$('illumination').value].sun
   const info=$('sunInfo')
+  $('sunAdjust').hidden=!beam
+  $('sunAngle').textContent=altitude.value+'°'
   info.hidden=!beam&&!(mode==='plan'&&room.orientation)
   if(info.hidden)return
   const {windowAzimuth,northYaw}=room.orientation
   const label='窗朝'+directions(sunlight,windowAzimuth)
-  info.textContent=beam?label+' · 光源 '+beam.azimuth+'° / 高度 '+beam.altitude+'° · 示意':label+' · '+windowAzimuth+'°'
+  info.textContent=beam?label+' · 光源 '+beam.azimuth+'° · 示意':label+' · '+windowAzimuth+'°'
   if(mode==='plan'){
     const arrow=document.createElement('b')
     arrow.textContent='↑'
@@ -98,6 +114,23 @@ function updateLightInfo(){
   }
 }
 function initView(view){
+  if(gesture&&mode==='roam'){
+    const pointer=gesture.pointer
+    gesture=null
+    if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer)
+  }
+  if(gesture||view==='roam'&&comparison)return
+  const entering=view==='roam'
+  const start=entering&&inside()&&mode!=='roam'?{eye:camera.position.clone(),rotation:camera.quaternion.clone()}:null
+  if(entering&&mode!=='roam'){
+    returnView=mode
+    if(ruler)toggleMeasure()
+    if($('bed').classList.contains('active'))$('bed').click()
+  }
+  if(mode==='roam')tour.end()
+  document.body.classList.toggle('roaming',entering)
+  renderer.shadowMap.autoUpdate=!entering
+  renderer.shadowMap.needsUpdate=true
   viewpoint.hidden=view!=='inside'||viewpoint.length<2
   if(view!=='plan')walk.close()
   mode=view
@@ -126,12 +159,23 @@ function initView(view){
     controls.touches.ONE=T.TOUCH.PAN
   } else if(inside()){
     controls.enabled=false
-    const v=data.views?.[view==='seat'?1:Number(viewpoint.value)]
+    const v=data.views?.[view==='seat'?1:entering?0:Number(viewpoint.value)]
     const eye=v?.eye||(view==='seat'?[w*.84,l*.25,1120]:[w*.43,l*.84,1500])
     const aim=v?.target||(view==='seat'?[0,l*.25,1200]:[w*.5,0,990])
     camera.fov=v?.fov||68
     camera.position.copy(vector(...eye))
     camera.lookAt(vector(...aim))
+    if(entering){
+      camera.fov=65
+      if(start){
+        camera.position.copy(start.eye)
+        camera.quaternion.copy(start.rotation)
+      }
+      if(!tour.start(camera,walk.walkMap())){
+        notify('当前布局中没有可站立的空地')
+        return initView(returnView)
+      }
+    }
   } else {
     const toward=new T.Vector3(-1.27,1.53,.8).normalize()
     camera.position.copy(target).add(toward)
@@ -182,7 +226,7 @@ $('ceiling').onclick=()=>{showTop=!showTop;draw()}
 document.querySelectorAll('[data-view]').forEach(el=>el.onclick=()=>initView(el.dataset.view))
 new ResizeObserver(resize).observe(stage)
 function hint(){
-  $('hint').textContent=ruler?'依次点选两个表面测量直线距离 · Esc 结束':inside()?'拖动环视 · 滚轮调视野 · 试摆请切回立体或俯视':mode==='plan'?'拖家具试摆 · 拖空白平移 · 滚轮缩放':'拖家具试摆 · 拖空白旋转 · 右键平移 · 滚轮缩放'
+  $('hint').textContent=mode==='roam'?'WASD 移动 · 拖动环视 · Q / E 转向 · Esc 退出':ruler?'依次点选两个表面测量直线距离 · Esc 结束':inside()?'拖动环视 · 滚轮调视野 · 试摆请切回立体或俯视':mode==='plan'?'拖家具试摆 · 拖空白平移 · 滚轮缩放':'拖家具试摆 · 拖空白旋转 · 右键平移 · 滚轮缩放'
 }
 let timer
 function notify(msg){
@@ -422,7 +466,13 @@ function setRay(ev){
 }
 canvas.addEventListener('pointerdown',ev=>{
   if(comparison&&!inside())return
-  if(ev.button!==0||gesture||ev.ctrlKey||ev.metaKey||ev.shiftKey||!ev.isPrimary)return
+  if(ev.button!==0||gesture||ev.ctrlKey||ev.metaKey||ev.shiftKey||(!ev.isPrimary&&mode!=='roam'))return
+  if(mode==='roam'){
+    ev.stopImmediatePropagation()
+    canvas.setPointerCapture(ev.pointerId)
+    gesture={pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,eye:camera.rotation.clone()}
+    return
+  }
   setRay(ev)
   const hit=ray.intersectObjects(groups.filter(g=>g.node.visible&&g.node.parent===root).map(g=>g.node),true)[0]
   let item=hit?.object.parent.userData.item
@@ -471,6 +521,7 @@ canvas.addEventListener('pointermove',ev=>{
 })
 function endDrag(ev){
   if(gesture?.pointer!==ev.pointerId)return
+  if(mode==='roam'){gesture=null;draw();return}
   if(gesture.plane){
     if(selected.kind==='furniture'&&gesture.moved&&!ev.altKey&&ev.type==='pointerup')inspector.snap(selected)
     record(gesture.previous)
@@ -483,6 +534,7 @@ function endDrag(ev){
 for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endDrag)
 canvas.addEventListener('wheel',ev=>{if(inside()){ev.preventDefault();zoom(ev.deltaY<0?1.08:1/1.08)}},{passive:false})
 document.addEventListener('keydown',ev=>{
+  if(mode==='roam')return
   if(['INPUT','SELECT'].includes(ev.target.tagName)||document.querySelector('dialog[open]')||gesture)return
   if(comparison){
     if(ev.key==='Escape')endCompare()
@@ -644,7 +696,7 @@ $('file').onchange=async ev=>{
 }
 createIcons({icons:{Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
-  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList}})
+  Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList,Navigation}})
 resize()
 initView('overview')
 syncPanel()

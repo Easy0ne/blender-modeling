@@ -23,9 +23,9 @@ function geometry(p,profiles) {
   else throw Error('未知形体 '+p.type)
   if(g.index) g=g.toNonIndexed()
   // Keep physical texture scale consistent across cut tiles and different cushions.
-  if(['wood','tile','fabric','linen','plaid','satin'].includes(p.mat)){
+  if(['wood','tile','fabric','linen','plaid','satin','quilt'].includes(p.mat)){
     const {uv,position,normal}=g.attributes
-    const period={wood:640,tile:1330,plaid:400,fabric:270,linen:320,satin:270}[p.mat]
+    const period={wood:640,tile:1330,plaid:400,fabric:270,linen:320,quilt:52,satin:270}[p.mat]
     for(let i=0;i<uv.count;i++){
       const side=Math.abs(normal.getX(i))>.65
       const top=Math.abs(normal.getZ(i))>.65
@@ -81,6 +81,46 @@ function grainMap(wood) {
   map.generateMipmaps=map.needsUpdate=true
   return map
 }
+function quiltMap(){
+  const n=128,buf=new Uint8Array(n*n*4)
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const k=(j*n+i)*4
+    const v=Math.min(Math.cos(2*Math.PI*(i+j)/n),Math.cos(2*Math.PI*(i-j)/n))
+    buf[k]=buf[k+1]=buf[k+2]=218+36*v
+    buf[k+3]=255
+  }
+  const t=new T.DataTexture(buf,n,n)
+  t.wrapS=t.wrapT=T.RepeatWrapping
+  t.magFilter=T.LinearFilter
+  t.minFilter=T.LinearMipmapLinearFilter
+  t.generateMipmaps=t.needsUpdate=true
+  return t
+}
+
+// Only visible in interior views. No geometry or distances implied outside.
+export function skyDome(scene){
+  const geo=new T.SphereGeometry(30000,48,80)
+  const verts=geo.attributes.position,colors=[]
+  const stops=[[-1,'#798981'],[-.1,'#b3c3be'],[.03,'#fff9e9'],[.17,'#daefff'],[.62,'#75afe0'],[1,'#75afe0']]
+  for(let i=0;i<verts.count;i++){
+    const h=verts.getY(i)/30000
+    const n=Math.max(1,stops.findIndex(([lo])=>lo>=h))
+    const [lo,a]=stops[n-1],[hi,b]=stops[n]
+    colors.push(...new T.Color(a).lerp(new T.Color(b),(h-lo)/(hi-lo)).toArray())
+  }
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({side:T.BackSide,vertexColors:true,depthWrite:false}))
+  mesh.renderOrder=-10
+  scene.add(mesh)
+  return (camera,visible,day)=>{
+    mesh.visible=visible
+    if(visible){
+      mesh.position.copy(camera.position)
+      mesh.material.color.set(day?0xffffff:0x1b2834)
+    }
+  }
+}
+
 function shadowMap() {
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=128
@@ -115,6 +155,11 @@ export function model(data,scene) {
         if(tag==='wood'||tag==='tile')Object.assign(params,{map:grainMap(tag==='wood'),roughness:tag==='wood'?.49:.23})
         if(['fabric','plaid','satin','linen'].includes(tag))Object.assign(params,{
           map:tag==='plaid'?noiseMap(true):noise,bumpMap:noise,bumpScale:1.3,roughness:tag==='satin'?.42:.88})
+        if(tag==='quilt'){
+          const map=quiltMap()
+          Object.assign(params,{map,bumpMap:map,bumpScale:5})
+        }
+        if(tag==='keys'||tag==='lacquer')params.roughness=tag==='keys'?.34:.45
         if(glass)Object.assign(params,{opacity:.42,transparent:true,depthWrite:false})
         if(tag==='light')Object.assign(params,{emissive:0xffecc8,emissiveIntensity:.8})
         materials.set(tag,new T.MeshStandardMaterial(params))
@@ -233,7 +278,7 @@ export function lighting(scene,{room,lights=[]},materials) {
     for(const tag of ['glass','glazing']){
       const glass=materials.get(tag)
       if(!glass)continue
-      glass.opacity=day ? .44 : .93
+      glass.opacity=tag==='glazing'?(day?.22:.63):(day?.44:.93)
       glass.color.set(day?0xffffff:0x54616a)
     }
   }

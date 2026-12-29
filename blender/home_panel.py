@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 6, 0),
+    "version": (0, 7, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -373,6 +373,21 @@ class HOME_OT_action(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def aim_sun(obj, sun, altitude):
+    az, alt = radians(sun['yaw']), radians(altitude)
+    rays = Vector((-sin(az)*cos(alt), -cos(az)*cos(alt), -sin(alt)))
+    obj.rotation_euler = rays.to_track_quat('-Z', 'Y').to_euler()
+
+
+def update_altitude(scene, context):
+    modes = json.loads(scene.get('home_light_presets', '{}'))
+    sun = modes.get(scene.get('home_light'), {}).get('sun')
+    if sun:
+        for obj in scene.objects:
+            if obj.type == 'LIGHT' and obj.data.get('home_sun'):
+                aim_sun(obj, sun, scene.home_altitude)
+
+
 def set_lighting(scene, key):
     preset = json.loads(scene["home_light_presets"])[key]
     def rgb(color):
@@ -385,9 +400,7 @@ def set_lighting(scene, key):
             sun = preset.get('sun')
             obj.data.energy = sun['energy'] if sun else 0
             if sun:
-                az, alt = radians(sun['yaw']), radians(sun['altitude'])
-                rays = Vector((-sin(az)*cos(alt), -cos(az)*cos(alt), -sin(alt)))
-                obj.rotation_euler = rays.to_track_quat('-Z', 'Y').to_euler()
+                aim_sun(obj, sun, scene.get('home_altitude', sun['altitude']))
                 obj.data.color = rgb(sun['color'])
             continue
         if 'home_emitter' not in obj.data:
@@ -402,6 +415,9 @@ def set_lighting(scene, key):
     if background:
         background.inputs[0].default_value = (*rgb(preset['sky']), 1)
         background.inputs[1].default_value = preset['world']
+    sky = scene.world.node_tree.nodes.get('Window sky')
+    if sky:
+        sky.inputs[1].default_value = .019 if preset['emission'] else 2.1
     for obj in scene.objects:
         if obj.get('home_kind') != 'ceiling':
             continue
@@ -508,12 +524,14 @@ class HOME_PT_layout(bpy.types.Panel):
                 row.operator("home.light", text=preset['name'], depress=scene['home_light']==name).preset = name
             sun = modes[scene['home_light']].get('sun')
             if sun:
-                layout.label(text=f"方位 {sun['azimuth']:g}° · 高度 {sun['altitude']:g}° · 示意")
+                layout.label(text=f"光源方位 {sun['azimuth']:g}° · 示意")
+                layout.prop(scene, 'home_altitude', text="高度角 (°)", slider=True)
             if scene.get('home_window_azimuth') is not None:
-                for camera in scene.objects:
-                    if camera.type == 'CAMERA' and camera.name.startswith('08 · '):
-                        layout.operator("home.action", text=camera.data.name, icon='CAMERA_DATA').action = 'cam08'
-                        break
+                extra = sorted((o for o in scene.objects if o.type == 'CAMERA'
+                                and o.name[2:5] == ' · ' and o.name[:2].isdigit() and int(o.name[:2]) >= 8),
+                               key=lambda o: o.name)
+                for camera in extra:
+                    layout.operator("home.action", text=camera.data.name, icon='CAMERA_DATA').action = 'cam'+camera.name[:2]
             layout.label(text="渲染预览或 F12 查看光照")
         if scene.get('home_checks') and scene['home_checks'] != '[]':
             box = layout.box()
@@ -576,6 +594,7 @@ classes = (HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_
 
 
 def register():
+    bpy.types.Scene.home_altitude = bpy.props.IntProperty(default=32, min=10, max=70, update=update_altitude)
     bpy.types.Scene.home_show_checks = bpy.props.BoolProperty(default=False)
     for cls in classes:
         bpy.utils.register_class(cls)
@@ -586,6 +605,7 @@ def register():
 
 
 def unregister():
+    del bpy.types.Scene.home_altitude
     del bpy.types.Scene.home_show_checks
     if bpy.app.timers.is_registered(poll_shared):
         bpy.app.timers.unregister(poll_shared)

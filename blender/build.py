@@ -41,6 +41,32 @@ def surface(tag, color):
     mat.diffuse_color=base
     bs.inputs['Base Color'].default_value=base
     bs.inputs['Roughness'].default_value={'metal':.34,'tile':.25,'glass':.13,'fabric':.8,'wood':.47}.get(tag,.57)
+    if tag in ('keys','lacquer'):
+        bs.inputs['Roughness'].default_value=.34 if tag=='keys' else .45
+        bs.inputs['Coat Weight'].default_value=.2
+        bs.inputs['Coat Roughness'].default_value=.29
+    if tag=='quilt':
+        tc=nodes.new('ShaderNodeTexCoord')
+        waves=[]
+        for sign in (-1,1):
+            axis=nodes.new('ShaderNodeVectorMath')
+            axis.operation='DOT_PRODUCT'
+            axis.inputs[1].default_value=(0,122,sign*122)
+            link(tc.outputs['Object'],axis.inputs[0])
+            wave=nodes.new('ShaderNodeMath')
+            wave.operation='COSINE'
+            link(axis.outputs['Value'],wave.inputs[0])
+            waves.append(wave)
+        seams=nodes.new('ShaderNodeMath')
+        seams.operation='MINIMUM'
+        for i,wave in enumerate(waves):
+            link(wave.outputs[0],seams.inputs[i])
+        bump=nodes.new('ShaderNodeBump')
+        bump.inputs['Strength'].default_value=.55
+        bump.inputs['Distance'].default_value=.004
+        link(seams.outputs[0],bump.inputs['Height'])
+        link(bump.outputs[0],bs.inputs['Normal'])
+        bs.inputs['Sheen Weight'].default_value=.27
     if tag=='metal':
         bs.inputs['Metallic'].default_value=.55
     if tag=='light':
@@ -57,7 +83,12 @@ def surface(tag, color):
         clear=nodes.new('ShaderNodeBsdfTransparent')
         clear.inputs[0].default_value=(.9,.9,.9,1)
         mix=nodes.new('ShaderNodeMixShader')
-        link(kind.outputs['Is Shadow Ray'],mix.inputs[0])
+        # Clear glazing with a small reflected component. Shadow rays still pass.
+        strength=nodes.new('ShaderNodeMath')
+        strength.operation='MAXIMUM'
+        strength.inputs[1].default_value=.73
+        link(kind.outputs['Is Shadow Ray'],strength.inputs[0])
+        link(strength.outputs[0],mix.inputs[0])
         link(bs.outputs[0],mix.inputs[1])
         link(clear.outputs[0],mix.inputs[2])
         link(mix.outputs[0],nodes.get('Material Output').inputs['Surface'])
@@ -212,6 +243,38 @@ def aim(o,eye,target):
     o.location=metres(eye)
     o.rotation_euler=(metres(target)-o.location).to_track_quat('-Z','Y').to_euler()
 
+def sky_backdrop(world):
+    """Anonymous ground, horizon and sky for camera rays only, independent of ambient fill."""
+    nodes=world.node_tree.nodes
+    link=world.node_tree.links.new
+    direction=nodes.new('ShaderNodeTexCoord')
+    axes=nodes.new('ShaderNodeSeparateXYZ')
+    link(direction.outputs['Normal'],axes.inputs[0])
+    level=nodes.new('ShaderNodeMath')
+    level.operation='MULTIPLY_ADD'
+    level.inputs[1].default_value=-.78
+    level.inputs[2].default_value=.5
+    link(axes.outputs['Z'],level.inputs[0])
+    ramp=nodes.new('ShaderNodeValToRGB')
+    ramp.color_ramp.interpolation='EASE'
+    for item,pos,c in zip(ramp.color_ramp.elements,(.12,.98),('#798981','#75afe0')):
+        item.position=pos
+        item.color=linear(c)
+    for pos,c in ((.42,'#b3c3be'),(.52,'#fff9e9'),(.62,'#daefff')):
+        ramp.color_ramp.elements.new(pos).color=linear(c)
+    link(level.outputs[0],ramp.inputs[0])
+    backdrop=nodes.new('ShaderNodeBackground')
+    backdrop.name='Window sky'
+    backdrop.inputs[1].default_value=.019
+    link(ramp.outputs[0],backdrop.inputs[0])
+    mix=nodes.new('ShaderNodeMixShader')
+    path=nodes.new('ShaderNodeLightPath')
+    link(path.outputs['Is Camera Ray'],mix.inputs[0])
+    link(nodes['Background'].outputs[0],mix.inputs[1])
+    link(backdrop.outputs[0],mix.inputs[2])
+    link(mix.outputs[0],nodes.get('World Output').inputs[0])
+
+
 def setup_lighting(scene,data,col):
     room=data['room']
     x=room['width']/2
@@ -273,6 +336,8 @@ def setup_lighting(scene,data,col):
     scene.world.use_nodes=True
     scene.world.node_tree.nodes.get('Background').inputs[0].default_value=linear(preset['sky'])
     scene.world.node_tree.nodes.get('Background').inputs[1].default_value=preset['world']
+    if orientation:
+        sky_backdrop(scene.world)
     for i,v in enumerate(data['views']):
         cam=bpy.data.cameras.new(v['name'])
         obj=bpy.data.objects.new(f"{i+1:02} · "+v['name'],cam)
@@ -379,7 +444,7 @@ def main():
     note=bpy.data.texts.new("起步说明.txt")
     note.write("俯视图中点选整件家具，G 移动，R 旋转。Z 高度默认锁定。另存副本试摆。\n"
                "顶面仅在视图中隐藏，渲染时自动显示。F12 从活动相机渲染。\n"
-               "请安装 v0.6 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
+               "请安装 v0.7 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
     bpy.ops.wm.save_as_mainfile(filepath=str(opts.output.resolve()),compress=True)
 if __name__=='__main__':
     main()

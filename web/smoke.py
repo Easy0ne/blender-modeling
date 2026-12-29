@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v06/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v07/home.html')
 errors, requests = [], []
 
 
@@ -43,10 +43,25 @@ with sync_playwright() as runner:
             assert tab.is_visible('#sunInfo')
             if len(data.get('views',[]))>1:
                 assert tab.input_value('#viewpoint') == index
+        original_angle=tab.input_value('#altitude')
+        tab.locator('#altitude').fill('19')
+        assert tab.inner_text('#sunAngle') == '19°'
+        tab.click('#sunReset')
+        assert tab.input_value('#altitude') == original_angle
         tab.click('[data-view=overview]')
     for preset in ('day','warm','evening'):
         tab.select_option('#illumination', preset)
         assert tab.get_attribute('#stage','data-light') == preset
+    tab.click('[data-view=roam]')
+    assert tab.is_visible('#roamMap') and not tab.is_visible('aside')
+    pos = tab.locator('#bearing')
+    start = pos.get_attribute('style')
+    tab.keyboard.press('e')
+    tab.wait_for_function("s=>document.getElementById('bearing').getAttribute('style')!==s",arg=start)
+    tab.select_option('#eyeLevel','1130')
+    tab.keyboard.press('Escape')
+    assert tab.is_visible('aside') and tab.is_disabled('#undo')
+    assert not tab.is_visible('#padMove') and not tab.is_visible('#roamMap')
     if data.get('checks'):
         tab.click('#survey')
         for i, item in enumerate(data['checks']):
