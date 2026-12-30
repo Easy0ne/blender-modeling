@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 const root = fileURLToPath(new URL('.', import.meta.url))
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [input, destination = '../private/v08/home.html'] = process.argv.slice(2)
+  const [input, destination = '../private/v09/home.html'] = process.argv.slice(2)
   const scene=await sourceFile(input)
   if(!scene)throw Error('请先放好私人场景 scene.json，示例可用 npm start 打开')
   const {data,path:source}=scene

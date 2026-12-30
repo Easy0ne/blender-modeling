@@ -41,6 +41,9 @@ def surface(tag, color):
     mat.diffuse_color=base
     bs.inputs['Base Color'].default_value=base
     bs.inputs['Roughness'].default_value={'metal':.34,'tile':.25,'glass':.13,'fabric':.8,'wood':.47}.get(tag,.57)
+    if tag == 'mirror':
+        bs.inputs['Metallic'].default_value=1
+        bs.inputs['Roughness'].default_value=.04
     if tag == 'plaster':
         # Fine roller stipple at a fixed physical scale, independent of wall length.
         tex = nodes.new('ShaderNodeTexCoord')
@@ -244,6 +247,8 @@ def mesh_group(group, col, profiles):
     o['home_kind']=group['kind']
     o['home_base']=[float(n) for n in (*group['pos'],group['yaw'])]
     o['依据']=group['source']
+    if group.get('outline'):
+        o['home_outline']=json.dumps(group['outline'])
     if 'surface' in group:
         o['home_surface']=group['surface']
     if 'footprint' in group:
@@ -441,6 +446,8 @@ def main():
     props=collection('05  独立物品')
     joints=collection('06  门窗与抽屉')
     objects={}
+    s['home_additions']=json.dumps(data.get('layoutAdditions',{}))
+    s['home_axes']=json.dumps(data.get('axes',[]),ensure_ascii=False)
     s['home_surface_revisions']=json.dumps(data.get('surfaceRevisions',[]))
     s['home_compatible']=json.dumps(data.get('compatible',[]))
     s['home_checks']=json.dumps(data.get('checks',[]),ensure_ascii=False)

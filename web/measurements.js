@@ -15,17 +15,24 @@ export function surveyFile(items,key,values){
       id:item.id,title:item.title,endpoints:item.note,model:sizeOf(item),measured:values.get(item.id)
     }))}
 }
-export function readSurvey(items,key,doc){
-  if(doc?.type!=='home.measurements'||doc.version!==1||doc.scene!==key||
+export function readSurvey(items,key,doc,prior=[]){
+  if(doc?.type!=='home.measurements'||doc.version!==1||!(doc.scene===key||prior.includes(doc.scene))||
      doc.units!=='mm'||!Array.isArray(doc.records))throw Error('请导入本版住宅的复尺记录')
   const values=new Map()
   for(const row of doc.records){
     const item=items.find(c=>c.id===row?.id)
-    if(!item||values.has(row.id)||row.model!==sizeOf(item)||!Number.isFinite(row.measured))
+    if(!item||values.has(row.id)||row.model!==sizeOf(item)||row.endpoints!==item.note||!Number.isFinite(row.measured))
       throw Error('复尺编号、基准或读数异常，未导入')
     values.set(row.id,reading(String(row.measured),1))
   }
   return values
+}
+
+export function pairResult(pair,items,values){
+  const model=id=>sizeOf(items.find(i=>i.id===id))
+  const diff=(a,b)=>+(a-b).toFixed(2)+' mm'
+  const actual=values.has(pair.a)&&values.has(pair.b)?diff(values.get(pair.a),values.get(pair.b)):'请先记录两项读数'
+  return pair.name+'　模型 '+diff(model(pair.a),model(pair.b))+'　实测 '+actual+'。'+pair.note
 }
 
 const $=id=>document.getElementById(id)
@@ -113,6 +120,9 @@ export function measurements(data,key){
     $('instructions').textContent=item.note
     $('readings').textContent='模型 '+sizeOf(item)+' mm · '+item.source+
       (item.reference!=null?'　扫描约 '+item.reference+' mm':'')
+    const pair=data.surveyPairs?.find(p=>p.a===item.id||p.b===item.id)
+    $('pairNote').hidden=!pair
+    if(pair)$('pairNote').textContent=pairResult(pair,items,values)
     diagram(item)
     field.value=values.has(item.id)?+(values.get(item.id)/scale).toFixed(4):''
     $('writeChecks').disabled=!values.size
@@ -164,7 +174,7 @@ export function measurements(data,key){
     if(!file)return
     try{
       if(file.size>256*1024)throw Error('文件太大，请选择复尺 JSON')
-      const rows=readSurvey(items,key,JSON.parse(await file.text()))
+      const rows=readSurvey(items,key,JSON.parse(await file.text()),data.surveySources)
       if([...rows].some(([id,v])=>values.has(id)&&values.get(id)!==v)&&
          !confirm('导入的读数与当前记录不同，覆盖冲突项？'))return
       save(new Map([...values,...rows]))

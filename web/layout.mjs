@@ -55,6 +55,9 @@ export function layoutSchema(data,key) {
     let rows=doc.groups
     if(allowLegacy&&legacy(doc))rows=[...rows,...props.map(original)]
     else if(doc.version!==version||(doc.scene!==key&&!change&&!(allowLegacy&&compatible(doc))))throw Error('场景或布局版本不匹配')
+    const extra=data.layoutAdditions
+    if(allowLegacy && doc.version===2 && doc.scene!==key && extra?.scenes.includes(doc.scene))
+      rows=[...rows,...items.filter(g=>extra.ids.includes(g.id)).map(original)]
     const map=new Map(rows.map(row=>[row.id,row]))
     if(map.size!==items.length||rows.length!==items.length)throw Error('物品清单不完整或重复')
     return items.map(g=>{

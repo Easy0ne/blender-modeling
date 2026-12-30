@@ -141,6 +141,18 @@ bpy.ops.home.action(action='left')
 assert panel.snapshot(scene) != base
 bpy.ops.home.action(action='origin')
 assert panel.snapshot(scene) == base
+if data.get('axes'):
+    for obj in panel.furniture(scene):
+        if not obj.get('home_outline'):
+            continue
+        bpy.context.view_layer.objects.active = obj
+        obj.rotation_euler.z += radians(37)
+        for axis, lines in enumerate(data['axes']):
+            for ref, line in enumerate(lines):
+                assert bpy.ops.home.offset(axis=axis, ref=ref, distance=126.5) == {'FINISHED'}
+                assert abs(panel.wall_offset(obj,axis,line)-126.5)<.01
+        bpy.ops.home.action(action='origin')
+    assert panel.snapshot(scene)==base
 # Exercise the same actions as the sidebar, including a rotated support.
 for o in objs.values():
     if o['home_kind'] == 'joint':

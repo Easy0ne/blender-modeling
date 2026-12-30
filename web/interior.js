@@ -85,5 +85,34 @@ export function floorPolish(scene,groups,renderer){
   layer.material.polygonOffsetFactor=-1
   layer.material.polygonOffsetUnits=-1
   scene.add(layer)
-  return on=>{layer.visible=on}
+
+  // A second reflector must never render the first one's reflection.
+  // Prefer the dressing mirror when the framed face is in view.
+  const owner=groups.find(g=>g.mirror)
+  if(!owner)return on=>{layer.visible=!!on}
+  const {bottom,top,radius,front}=owner.mirror
+  const shape=new T.Shape()
+  shape.moveTo(-radius,bottom)
+  shape.lineTo(radius,bottom)
+  shape.lineTo(radius,top)
+  shape.absarc(0,top,radius,0,Math.PI,false)
+  shape.closePath()
+  const mirror=new Reflector(new T.ShapeGeometry(shape),{
+    textureWidth:512,textureHeight:512,multisample:0,color:0x787e80
+  })
+  mirror.rotation.x=Math.PI/2
+  mirror.position.y=front-1
+  mirror.visible=false
+  mirror.raycast=()=>{}
+  owner.node.add(mirror)
+  const frustum=new T.Frustum()
+  return camera=>{
+    mirror.visible=layer.visible=false
+    if(!camera)return
+    mirror.updateWorldMatrix(true,false)
+    frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    const eye=owner.node.worldToLocal(camera.position.clone())
+    mirror.visible=eye.y<front&&eye.length()<4000&&frustum.intersectsObject(mirror)
+    layer.visible=!mirror.visible
+  }
 }

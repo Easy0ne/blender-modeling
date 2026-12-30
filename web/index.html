@@ -10,7 +10,7 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.8</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.9</span>
   <div class="spacer"></div>
   <span id="connection" hidden role="status"></span>
   <label id="lights" title="照明预览，切换不会改动布局"><i data-lucide="lightbulb"></i><select id="illumination" aria-label="照明预览"></select></label>
@@ -154,6 +154,7 @@
           <button id="cw" title="顺时针旋转"><i data-lucide="rotate-cw"></i>90°</button>
           <button id="restore" title="只恢复选中家具">归位</button>
         </div>
+        <button id="position" hidden>按墙距定位</button>
         <section id="range" hidden>
           <div>四向可移距离 <span>俯视方向 · mm</span></div>
           <div id="steps"></div>
@@ -170,6 +171,25 @@
     <div class="bottom"><button id="reset"><i data-lucide="history"></i>恢复原始布局</button></div>
   </aside>
 </main>
+<dialog id="positioning" aria-labelledby="positionName">
+  <form method="dialog"><button title="关闭定位" aria-label="关闭定位"><i data-lucide="x"></i></button></form>
+  <div class="eyebrow">按墙距定位　/　俯视</div>
+  <h2 id="positionName"></h2>
+  <form id="locateForm">
+    <div class="locateGrid">
+      <svg id="referencePlan" viewBox="0 0 310 305" aria-label="家具原位和定位预览" role="img"></svg>
+      <section>
+        <p>从所选墙面或它的延长线，垂直量到家具最近外沿。换基准时会重新读取当前位置。</p>
+        <label>单位<select id="positionUnits"><option value="1">毫米</option><option value="10">厘米</option></select></label>
+        <div class="planeRow"><b>X</b><select id="planeX" aria-label="横向基准"></select><input id="offsetX" aria-label="横向距离" type="number" step="any" required></div>
+        <div class="planeRow"><b>Y</b><select id="planeY" aria-label="纵向基准"></select><input id="offsetY" aria-label="纵向距离" type="number" step="any" required></div>
+        <small>按关闭时的家具外廓估算，不含独立物品。灰色为移动前，绿色为预览。墙距不代表可通行宽度。</small>
+      </section>
+    </div>
+    <output id="positionFeedback" role="status"></output>
+    <div class="actions"><button type="submit" id="applyPosition" class="solid">应用到试摆</button></div>
+  </form>
+</dialog>
 <dialog id="measurements" aria-labelledby="measureTitle">
   <form method="dialog"><button aria-label="关闭复尺"><i data-lucide="x"></i></button></form>
   <div class="eyebrow" id="progress"></div>
@@ -185,6 +205,7 @@
         <select aria-label="读数单位" id="units"><option value="1">毫米</option><option value="10">厘米</option></select>
         <button id="record" class="solid">记录</button></div>
       <output id="delta" role="status"></output>
+      <p id="pairNote" hidden></p>
     </section>
   </div>
   <div class="surveyEnd">

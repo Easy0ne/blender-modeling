@@ -160,6 +160,7 @@ export function model(data,scene) {
         if(tag==='wood'||tag==='tile')Object.assign(params,{map:grainMap(tag==='wood'),roughness:tag==='wood'?.49:.23})
         if(['fabric','plaid','satin','linen'].includes(tag))Object.assign(params,{
           map:tag==='plaid'?noiseMap(true):noise,bumpMap:noise,bumpScale:1.3,roughness:tag==='satin'?.42:.88})
+        if(tag==='mirror')Object.assign(params,{color:0x819698,roughness:.18,metalness:.32})
         if(tag==='plaster')Object.assign(params,{bumpMap:noise,bumpScale:.34,roughness:.83})
         if(tag==='quilt'){
           const map=quiltMap()

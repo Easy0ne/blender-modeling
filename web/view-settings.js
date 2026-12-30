@@ -9,7 +9,7 @@ export function viewSettings({scene,renderer,groups,data,draw,resize,changeFov,r
   const qualityHints={
     fast:'降低绘制分辨率，关闭接触阴影和地面反射。',
     normal:'停下后补充接触阴影，适合日常试摆。',
-    fine:'提高分辨率上限，室内静止时增加地砖反射。'
+    fine:'提高分辨率上限，室内静止时计算镜面或地砖反射。'
   }
   let polish
   function show(open){
@@ -90,7 +90,7 @@ export function viewSettings({scene,renderer,groups,data,draw,resize,changeFov,r
     if(quality.value==='fast')return
     if(quality.value==='fine'&&inside){
       polish??=floorPolish(scene,groups,renderer)
-      polish(true)
+      polish(camera)
     }
     // The shadow map from the preceding frame is still valid for this camera.
     const auto=renderer.shadowMap.autoUpdate

@@ -4,6 +4,7 @@ const group = (kind,id,name,pos,...parts) => ({kind,id,name,pos,parts,yaw:0,sour
 const oak='#bd9163', mint='#498e82', wall='#eee8db'
 export default {
   demo:true,room:{width:4200,length:4500,height:2700,orientation:{windowAzimuth:225,northYaw:-45}},
+  axes:[[['左墙',0,1],['右墙',4200,-1]],[['下边界',0,1],['上墙',4500,-1]]],
   views:[
     {name:'示例客厅',eye:[2100,4160,1520],target:[2100,2050,640],fov:60},
     {name:'示例沙发',anchor:'demo-seat',eye:[2100,3700,1130],target:[2100,520,940],fov:54}
@@ -19,13 +20,13 @@ export default {
     group('wall','north','后墙',[0,0,0],{...box([2100,4550,1350],[4200,100,2700],wall),mat:'plaster'}),
     group('wall','east','侧墙',[0,0,0],box([4250,2250,1350],[100,4500,2700],wall)),
     group('ceiling','ceil','顶面',[0,0,0],box([2100,2250,2750],[4200,4500,100],wall)),
-    {bed:{center:[0,-580],size:[1630,1480],level:430,height:875},...group('furniture','demo-seat','示例沙发',[2100,3700,0],
+    {outline:[[-950,-420],[950,-420],[950,437.5],[-950,437.5]],bed:{center:[0,-580],size:[1630,1480],level:430,height:875},...group('furniture','demo-seat','示例沙发',[2100,3700,0],
       box([0,0,215],[1900,840,430],mint,75),box([0,340,625],[1900,195,500],mint,75),
       ...[-1,1].map(i=>box([i*875,0,500],[150,840,300],mint,55)))},
-    {surface:[1300,700,425],...group('furniture','demo-table','示例茶几',[2100,2100,0],
+    {outline:[[-650,-350],[650,-350],[650,350],[-650,350]],surface:[1300,700,425],...group('furniture','demo-table','示例茶几',[2100,2100,0],
       box([0,0,390],[1300,700,70],oak,30),
       ...[-535,535].flatMap(x=>[-235,235].map(y=>box([x,y,180],[70,70,360],oak,9))))},
-    {surface:[1000,460,615],...group('furniture','demo-cabinet','示例矮柜',[900,350,0],
+    {outline:[[-500,-230],[500,-230],[500,230],[453,243],[90,282.5],[-90,282.5],[-453,243],[-500,230]],surface:[1000,460,615],...group('furniture','demo-cabinet','示例矮柜',[900,350,0],
       box([0,0,595],[1000,460,40],oak,6),
       box([0,0,95],[1000,460,40],oak,6),
       ...[-480,480].map(x=>box([x,0,345],[40,460,460],oak,5)))},

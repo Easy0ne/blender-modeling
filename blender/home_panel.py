@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 8, 0),
+    "version": (0, 9, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -125,6 +125,12 @@ def load_layout(scene, layout):
     elif (layout.get("version") != current["version"] or
           not changed and layout.get("scene") not in [current['scene'], *json.loads(scene.get("home_compatible", "[]"))]):
         raise ValueError("布局版本或场景不符，请使用匹配的布局。")
+    # Extend only an explicitly listed version 2 snapshot. Older version 1
+    # files already received all non-furniture items in the branch above.
+    additions = json.loads(scene.get('home_additions', '{}'))
+    if (layout['version'] == 2 and layout.get('scene') != current['scene']
+            and layout.get('scene') in additions.get('scenes', [])):
+        rows = rows + [pose_row(items[key], True) for key in additions['ids']]
     if len(rows) != len(items):
         raise ValueError("物品清单不完整")
     poses = {}
@@ -507,6 +513,51 @@ class HOME_OT_detail(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def wall_offset(obj, axis, line):
+    """Distance to an extended reference plane using the closed body only."""
+    _, at, sign = line
+    points = json.loads(obj['home_outline'])
+    a = obj.rotation_euler.z
+    u, v = (cos(a), -sin(a)) if axis == 0 else (sin(a), cos(a))
+    origin = obj.location[axis] * 1000
+    return min(sign * (origin + x*u + y*v - at) for x,y in points)
+
+
+class HOME_OT_offset(bpy.types.Operator):
+    bl_idname = 'home.offset'
+    bl_label = '按墙距定位'
+    bl_options = {'REGISTER', 'UNDO'}
+    axis: bpy.props.IntProperty(min=0, max=1, options={'HIDDEN'})
+    ref: bpy.props.IntProperty(min=0, options={'HIDDEN'})
+    distance: bpy.props.FloatProperty(name='距离 (mm)', min=0, max=100000, precision=2)
+
+    def invoke(self, context, event):
+        obj = context.active_object
+        line = json.loads(context.scene['home_axes'])[self.axis][self.ref]
+        self.distance = max(0, wall_offset(obj, self.axis, line))
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        line = json.loads(context.scene['home_axes'])[self.axis][self.ref]
+        self.layout.label(text=line[0] + ' 到家具关闭时外沿')
+        self.layout.prop(self, 'distance')
+        self.layout.label(text='沿墙面延长线估算，应用后请检查重叠')
+
+    def execute(self, context):
+        obj = context.active_object
+        if not obj or not obj.get('home_outline') or obj.get('home_kind') != 'furniture':
+            return {'CANCELLED'}
+        try:
+            snapshot(context.scene)
+            line = json.loads(context.scene['home_axes'])[self.axis][self.ref]
+            delta = self.distance - wall_offset(obj, self.axis, line)
+        except (KeyError, ValueError, IndexError) as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        obj.location[self.axis] += line[2] * delta * .001
+        return {'FINISHED'}
+
+
 class HOME_PT_layout(bpy.types.Panel):
     bl_idname = "HOME_PT_layout"
     bl_label = "住宅布局"
@@ -613,6 +664,15 @@ class HOME_PT_layout(bpy.types.Panel):
             row = box.row(align=True)
             for key,title in (("left","左转"),("right","右转"),("origin","归位")):
                 row.operator("home.action", text=title).action = key
+            if o.get("home_outline") and scene.get('home_axes'):
+                box.prop(scene, 'home_show_offsets', text='按墙距定位 · 毫米', toggle=True)
+                if scene.home_show_offsets:
+                    for axis, lines in enumerate(json.loads(scene['home_axes'])):
+                        for ref, line in enumerate(lines):
+                            distance = wall_offset(o, axis, line)
+                            text = f"{'XY'[axis]} · {line[0]}  {distance:.1f}"
+                            btn = box.operator('home.offset', text=text)
+                            btn.axis, btn.ref = axis, ref
         else:
             box.label(text="点选家具、物品或门窗抽屉")
         row = layout.row(align=True)
@@ -621,10 +681,11 @@ class HOME_PT_layout(bpy.types.Panel):
         layout.operator("home.action", text="恢复原始布局").action = 'reset'
 
 
-classes = (HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
+classes = (HOME_OT_offset, HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
 
 
 def register():
+    bpy.types.Scene.home_show_offsets = bpy.props.BoolProperty(default=False)
     bpy.types.Scene.home_eye_cm = bpy.props.IntProperty(default=113, min=80, max=155, update=update_eye)
     bpy.types.Scene.home_balcony = bpy.props.BoolProperty(default=False, update=update_study)
     bpy.types.Scene.home_depth_cm = bpy.props.IntProperty(default=120, min=60, max=240, update=update_study)
@@ -639,6 +700,7 @@ def register():
 
 
 def unregister():
+    del bpy.types.Scene.home_show_offsets
     del bpy.types.Scene.home_eye_cm
     del bpy.types.Scene.home_balcony
     del bpy.types.Scene.home_depth_cm

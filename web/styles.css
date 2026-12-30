@@ -314,3 +314,29 @@ body:not(.roaming) .roamOnly,.comparing [data-view="roam"],
 @media(max-height:510px){
   #lookPanel{top:-65px;right:45px;max-height:calc(100dvh - 148px)}
 }
+
+/* Wall offsets are an explicit preview. Nothing moves until submission. */
+#position{width:100%;background:var(--tint);color:var(--accent);margin:8px 0 0}
+#positioning{width:min(650px,94vw);max-height:94dvh}
+#positioning form[method=dialog]{float:right}
+#positionName{margin:5px 0 15px}
+.locateGrid{display:grid;grid-template-columns:45% 1fr;gap:18px;align-items:center}
+#referencePlan{background:#f3f5ee;width:100%;border-radius:14px}
+.locateGrid section{min-width:0}
+.locateGrid label,.planeRow{display:flex;align-items:center;justify-content:space-between;margin:9px 0;gap:8px}
+.locateGrid p,.locateGrid small,#positionFeedback,#pairNote{font-size:13px;line-height:1.6}
+.locateGrid small{color:var(--muted);font-size:12px}
+.locateGrid select,.planeRow input{padding:8px 6px;color:inherit;background:#fff;border:1px solid var(--rule);border-radius:8px;font:inherit;min-width:0}
+.planeRow select{flex:1}
+.planeRow input{width:34%;font-variant-numeric:tabular-nums}
+.planeRow b{color:#245d99}
+.planeRow+.planeRow b{color:#ae5b21}
+#positionFeedback,#pairNote{display:block;color:var(--accent);padding:10px 13px;background:#eef5ef;border-radius:10px;margin:12px 0}
+#positionFeedback.caution{background:#fff1dd;color:#9a461c}
+#targets{max-height:400px;overflow:auto}
+@media(max-width:620px){
+ #positioning{padding:15px}
+ .locateGrid{display:block}
+ #referencePlan{height:clamp(125px,26dvh,220px)}
+ #targets{max-height:145px}
+}

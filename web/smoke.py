@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v08/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v09/home.html')
 errors, requests = [], []
 
 
@@ -98,6 +98,20 @@ with sync_playwright() as runner:
         tab.keyboard.press('Escape')
     assert tab.is_disabled('#undo')
     tab.locator('[data-view=plan]').click()
+    if data.get('demo') and data.get('axes'):
+        tab.locator('#list button:visible').nth(1).click()
+        tab.click('#position')
+        assert tab.is_disabled('#applyPosition')
+        tab.fill('#offsetY', '123')
+        tab.fill('#offsetX', '100')
+        assert tab.is_disabled('#applyPosition') and '重叠' in tab.inner_text('#positionFeedback')
+        tab.fill('#offsetY', '1750')
+        tab.select_option('#positionUnits', '10')
+        assert float(tab.input_value('#offsetX')) == 10
+        tab.click('#applyPosition')
+        assert tab.input_value('#px') == '750' and tab.input_value('#py') == '2100'
+        tab.click('#undo')
+        assert tab.input_value('#px') == '2100' and tab.is_disabled('#undo')
     tab.click('#walk')
     assert tab.is_visible('#passage')
     tab.select_option('#width', '900')

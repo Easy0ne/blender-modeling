@@ -1,3 +1,4 @@
+import {positioning} from './positioning.js'
 import {measurements} from './measurements.js'
 import baseLights from '../lighting.json'
 import sunlight from '../sunlight.json'
@@ -355,6 +356,7 @@ function syncPanel(){
   // A layout edit can invalidate indoor shadows even if the camera never moved.
   renderer.shadowMap.needsUpdate=true
   const g=selected
+  $('position').hidden=!(data.axes&&g?.outline)
   $('clear').hidden=$('focus').hidden=!g
   $('edit').hidden=!g||g.kind==='joint'
   $('restore').hidden=g?.kind==='prop'&&!g.floorOnly
@@ -449,6 +451,7 @@ const inspector=inspection(data,movable,select,(item,dx,dy)=>{
   select(item)
   edit(g=>{g.node.position.x+=dx;g.node.position.y+=dy})
 },walk,snapshot)
+positioning(data,{current:()=>selected,snapshot,apply:row=>edit(g=>place(g,row))})
 const detail=details(groups,root,{current:()=>selected,edit,notify,free:inspector.free,record,snapshot,sync:syncPanel,draw})
 const {place}=detail
 const shadeShell=shellShadows(groups,root)
@@ -615,7 +618,7 @@ function loadLayout(obj){
   const old=snapshot()
   apply(rows)
   record(old)
-  notify(schema.revision(obj)?'已按新版台面调整跟随物品，请检查摆放':schema.legacy(obj)?'已迁移旧方案，新增物品按初始位置放置':'布局已载入，可撤销')
+  notify(data.layoutAdditions?.scenes.includes(obj.scene)?'已保留旧布局并补入新增物品，请检查重叠':schema.revision(obj)?'已按新版台面调整跟随物品，请检查摆放':schema.legacy(obj)?'已迁移旧方案，新增物品按初始位置放置':'布局已载入，可撤销')
 }
 // Two read-only views share one camera. Leaving always returns to the draft
 // without adding a history entry or publishing either layout.
