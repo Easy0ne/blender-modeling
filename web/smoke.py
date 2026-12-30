@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v09/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v10/home.html')
 errors, requests = [], []
 
 
@@ -30,7 +30,7 @@ with sync_playwright() as runner:
     tab.route("**/*", intercept)
     tab.goto('http://127.0.0.1/')
     assert tab.evaluate("getComputedStyle(document.body).display === 'flex'")
-    assert tab.locator('canvas').evaluate("e => getComputedStyle(e).position === 'absolute'")
+    assert tab.locator('#stage canvas').evaluate("e => getComputedStyle(e).position === 'absolute'")
     data = json.loads(tab.locator('#data').text_content())
     furniture = [g for g in data['groups'] if g['kind'] == 'furniture']
     assert tab.locator('#list button:visible').count() == len(furniture) > 0
@@ -115,6 +115,17 @@ with sync_playwright() as runner:
     tab.click('#walk')
     assert tab.is_visible('#passage')
     tab.select_option('#width', '900')
+    if data.get('demo') and data.get('routes'):
+        tab.click('#routes')
+        assert tab.is_visible('#routeDialog') and tab.input_value('#routeWidth') == '90'
+        assert tab.locator('#routeOptions button').count() == 3
+        box = tab.locator('#routePlan').bounding_box()
+        assert abs(box['width'] / box['height'] - data['room']['width'] / data['room']['length']) < .01
+        tab.locator('#routeOptions button').last.click()
+        tab.click('#tryRoute')
+        assert tab.input_value('#px') == '3420'
+        tab.click('#undo')
+        assert tab.input_value('#px') == '2100' and tab.is_disabled('#undo')
     tab.click('#walk')
     assert not tab.is_visible('#passage')
     tab.click('#magnet')
@@ -203,7 +214,7 @@ with sync_playwright() as runner:
     for view in ('inside', 'seat', 'overview'):
         tab.click(f'[data-view={view}]')
         tab.wait_for_timeout(300)
-        tab.locator('canvas').screenshot()
+        tab.locator('#stage canvas').screenshot()
     assert not errors, errors
     assert not set(requests) - {'http://127.0.0.1/'}, requests
     browser.close()

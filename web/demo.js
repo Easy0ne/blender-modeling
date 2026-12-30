@@ -4,6 +4,9 @@ const group = (kind,id,name,pos,...parts) => ({kind,id,name,pos,parts,yaw:0,sour
 const oak='#bd9163', mint='#498e82', wall='#eee8db'
 export default {
   demo:true,room:{width:4200,length:4500,height:2700,orientation:{windowAzimuth:225,northYaw:-45}},
+  routes:[{name:'示例 · 斜穿客厅',start:[3200,750],end:[580,3600]}],
+  routeTrials:[{name:'靠边摆放',note:'试着将茶几移向右侧，书册随桌移动。',bed:false,
+    moves:[{id:'demo-table',pos:[3420,2100,0],yaw:0}]}],
   axes:[[['左墙',0,1],['右墙',4200,-1]],[['下边界',0,1],['上墙',4500,-1]]],
   views:[
     {name:'示例客厅',eye:[2100,4160,1520],target:[2100,2050,640],fov:60},

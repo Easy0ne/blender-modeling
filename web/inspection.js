@@ -70,6 +70,11 @@ export function inspection(data, movable, select, shift, passage, poses) {
   }
   narrow.addEventListener('change',dockReport)
   let active=false, focus=0, action, issues=[]
+  let plan=false
+  function view(top){
+    plan=top
+    if(marker)marker.visible=active&&(plan||!items.get(bed.id).previewBed)
+  }
   const cells=[]
   for(let i=0;i<4;i++) {
     const cell=document.createElement('div')
@@ -82,7 +87,8 @@ export function inspection(data, movable, select, shift, passage, poses) {
   $('bed').onclick=()=>{
     if($('ruler').classList.contains('active'))$('ruler').click()
     active=!active
-    marker.visible=active
+    items.get(bed.id).previewBed?.(active)
+    view(plan)
     $('bed').classList.toggle('active',active)
     $('bed').setAttribute('aria-pressed',String(active))
     const state=checker.update(poses(),active)
@@ -139,7 +145,7 @@ export function inspection(data, movable, select, shift, passage, poses) {
     const roomToBed=travel?.find(d=>d.blockerId==='@bed')
     $('checkText').textContent=alert ? issue.names.join(' 与 ')+' 重叠' :
       roomToBed ? selected.name.split(' · ')[0]+' 距预留区约 '+Math.floor(roomToBed.free+.00001)+' mm' : '预留区内未发现其他家具'
-    $('checkTip').textContent=active?'斜线为预留区，实际展开路径请现场复核。':'按零件外廓估算，可继续拖动调整。'
+    $('checkTip').textContent=active?'仅预览展开占地，未检查机械行程。':'按零件外廓估算，可继续拖动调整。'
     if(!active&&selected?.kind==='joint')$('checkTip').textContent='请检查当前开合位置，尝试关小或移动附近家具。'
     if(alert&&!dragging){
       // When checking a bed, prefer moving the obstruction to moving the sofa.
@@ -162,5 +168,5 @@ export function inspection(data, movable, select, shift, passage, poses) {
     const target=snapPose(checker,poses(),item.id,active)
     if(target)item.node.position.fromArray(target.pos)
   }
-  return {sync,dockReport,snap,free:(id,row)=>free(id,row)}
+  return {view,sync,dockReport,snap,free:(id,row)=>free(id,row)}
 }

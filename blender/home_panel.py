@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 9, 0),
+    "version": (0, 10, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -558,6 +558,26 @@ class HOME_OT_offset(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def convertible(scene):
+    return next((o for o in furniture(scene) if o.get('home_unfolded') and o.get('home_folded')), None)
+
+
+class HOME_OT_bed(bpy.types.Operator):
+    bl_idname = 'home.bed'
+    bl_label = '切换沙发床预览'
+    bl_options = {'UNDO'}
+
+    def execute(self, context):
+        sofa = convertible(context.scene)
+        if not sofa or context.mode != 'OBJECT':
+            return {'CANCELLED'}
+        if sofa.data not in (sofa['home_folded'], sofa['home_unfolded']):
+            self.report({'WARNING'}, '家具网格已更换，请保留手调版本')
+            return {'CANCELLED'}
+        sofa.data = sofa['home_folded'] if sofa.data == sofa['home_unfolded'] else sofa['home_unfolded']
+        return {'FINISHED'}
+
+
 class HOME_PT_layout(bpy.types.Panel):
     bl_idname = "HOME_PT_layout"
     bl_label = "住宅布局"
@@ -581,6 +601,12 @@ class HOME_PT_layout(bpy.types.Panel):
         row.operator("home.sync", text="应用最新版").action = "read"
         if scene.get("home_backup"):
             shared.operator("home.sync", text="切换前后布局", icon='ARROW_LEFTRIGHT').action = 'previous'
+        sofa = convertible(scene)
+        if sofa:
+            opened = sofa.data == sofa['home_unfolded']
+            layout.operator('home.bed', text='收起沙发床' if opened else '展开沙发床', depress=opened)
+            if opened:
+                layout.label(text='仅预览，通道与重叠请在网页检查')
         if scene.camera and scene.camera.get('home_eye'):
             layout.label(text="跟随座位 · " + scene.camera.parent.name)
             layout.prop(scene, "home_eye_cm", text="坐姿眼高 (cm)", slider=True)
@@ -681,7 +707,7 @@ class HOME_PT_layout(bpy.types.Panel):
         layout.operator("home.action", text="恢复原始布局").action = 'reset'
 
 
-classes = (HOME_OT_offset, HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
+classes = (HOME_OT_bed, HOME_OT_offset, HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
 
 
 def register():

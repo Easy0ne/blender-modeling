@@ -197,7 +197,9 @@ export function spaceChecker(data) {
       return !entriesNow.some(g=>g.id!==id&&hits(g,proposed))
     }
     const map=diameter=>clearances(data.room,entriesNow.flatMap(g=>g.boxes),diameter)
-    return {issues,travel,map,free}
+    // Compute the more expensive distance field only on explicit route checks.
+    const field=()=>clearances(data.room,entriesNow.flatMap(g=>g.boxes.map(b=>({...b,label:g.name,kind:g.kind}))),1200,true)
+    return {issues,travel,map,free,field}
   }
   return {bed,update}
 }
@@ -213,12 +215,13 @@ export function suggestion(travel) {
 
 // Classify floor samples by the radius of a vertical cylinder that fits there.
 // Restrict each part to its expanded AABB, then use the true oriented distance.
-export function clearances(room, boxes, diameter) {
+export function clearances(room, boxes, diameter, distances=false) {
   const width=room.entryEdge??room.width, height=room.length
   const step=Math.max(20, Math.max(width,height)/640)
   const cols=Math.ceil(width/step), rows=Math.ceil(height/step)
-  const dx=width/cols, dy=height/rows, r=diameter/2
+  const dx=width/cols, dy=height/rows, r=distances?Math.hypot(diameter,dx,dy)/2:diameter/2
   const cells=new Uint8Array(cols*rows).fill(2)
+  const squared=distances?new Float64Array(cells.length).fill(Infinity):null
   for(const b of boxes) {
     if(b.z-b.h>=1900 || b.z+b.h<=0)continue
     const left=Math.max(0,Math.floor((b.x-b.hx-r)/dx))
@@ -232,10 +235,32 @@ export function clearances(room, boxes, diameter) {
       const ax=Math.max(0,Math.abs(u*b.i+v*b.j)-b.a)
       const ay=Math.max(0,Math.abs(v*b.i-u*b.j)-b.b)
       const distance=ax*ax+ay*ay
+      if(squared&&distance<squared[index])squared[index]=distance
       if(distance<r*r)cells[index]=distance===0?0:1
     }
   }
-  return {cols,rows,cells,width,height}
+  const result={cols,rows,cells,width,height}
+  if(!distances)return result
+  // Along any edge between samples, squared clearance to a convex solid
+  // can drop by at most edgeLength²/4 below the smaller endpoint value.
+  // This bound also covers diagonal edges. Round down to whole cm later.
+  const span=new Uint16Array(cells.length)
+  for(let i=0;i<cells.length;i++){
+    span[i]=Math.min(diameter,Math.floor(2*Math.sqrt(Math.max(0,squared[i]-(dx*dx+dy*dy)/4))+EPS))
+  }
+  function nearby(x,y){
+    const names=new Map()
+    for(const b of boxes){
+      if(b.z-b.h>=1900||b.z+b.h<=0)continue
+      const u=x-b.x,v=y-b.y
+      const d=Math.hypot(Math.max(0,Math.abs(u*b.i+v*b.j)-b.a),Math.max(0,Math.abs(v*b.i-u*b.j)-b.b))
+      if(d<(names.get(b.label)??Infinity))names.set(b.label,d)
+    }
+    const sorted=[...names].sort((a,b)=>a[1]-b[1])
+    return sorted.filter(([,d])=>d<=sorted[0][1]+Math.max(dx,dy)*2).slice(0,2).map(([name])=>name)
+  }
+  const blocks=boxes.filter(b=>b.kind!=='limit'&&b.z-b.h<1900&&b.z+b.h>0)
+  return {...result,span,nearby,blocks,limit:diameter}
 }
 
 // Move at most one small step per axis on release. Recheck after each step

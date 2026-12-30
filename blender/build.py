@@ -192,7 +192,7 @@ def collection(name):
     bpy.context.scene.collection.children.link(col)
     return col
 
-def mesh_group(group, col, profiles):
+def build_mesh(group, profiles):
     # Parts stay as separate mesh islands. Each piece of furniture is one selectable object.
     verts,faces,indices,shading=[],[],[],[]
     mats=[]
@@ -239,8 +239,17 @@ def mesh_group(group, col, profiles):
     me.polygons.foreach_set('material_index',indices)
     me.polygons.foreach_set('use_smooth',shading)
     me.update()
+    return me
+
+
+def mesh_group(group, col, profiles):
+    me=build_mesh(group,profiles)
     o=bpy.data.objects.new(group['id']+'  '+group['name'],me)
     col.objects.link(o)
+    if group.get('bedParts'):
+        # Keep both mesh data-blocks on one object, including across save/reopen.
+        o['home_folded']=me
+        o['home_unfolded']=build_mesh({'id':group['id']+' · 展开','parts':group['bedParts']},profiles)
     o.location=metres(group['pos'])
     o.rotation_euler.z=radians(group['yaw'])
     o['home_id']=group['id']

@@ -55,6 +55,17 @@ if spec:
 
 panel.register()
 base = panel.snapshot(scene)
+for group in data['groups']:
+    if group.get('bedParts'):
+        obj = objs[group['id']]
+        folded = obj.data
+        assert bpy.ops.home.bed() == {'FINISHED'}
+        bpy.context.view_layer.update()
+        assert obj.data == obj['home_unfolded'] and not obj.data.validate()
+        assert panel.snapshot(scene) == base
+        assert bpy.ops.home.bed() == {'FINISHED'} and obj.data == folded
+        assert panel.snapshot(scene) == base
+        print('PASS sofa-bed preview and unchanged layout')
 if scene.get("home_light_presets"):
     assert json.loads(scene["home_checks"]) == data.get("checks", [])
     active = scene['home_light']

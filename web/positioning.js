@@ -61,7 +61,7 @@ export function positioning(data,{current,snapshot,apply}){
       const test=rows.map(r=>r.id===pose.id?result:r)
       const affected=new Set([pose.id,...rows.filter(r=>r.parent===pose.id).map(r=>r.id),
         ...data.groups.filter(g=>g.kind==='joint'&&g.parent===pose.id).map(g=>g.id)])
-      const issue=checker.update(test).issues.find(r=>r.ids.some(id=>affected.has(id)))
+      const issue=checker.update(test,$('bed').classList.contains('active')).issues.find(r=>r.ids.some(id=>affected.has(id)))
       const [dx,dy]=result.pos.map((v,i)=>fmt(v-pose.pos[i]))
       label.textContent='移动量　X '+dx+' mm　Y '+dy+' mm'
       if(issue){

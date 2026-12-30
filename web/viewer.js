@@ -1,3 +1,4 @@
+import {routeDialog} from './route-dialog.js'
 import {positioning} from './positioning.js'
 import {measurements} from './measurements.js'
 import baseLights from '../lighting.json'
@@ -137,7 +138,6 @@ function initView(view){
   if(entering&&mode!=='roam'){
     returnView=mode
     if(ruler)toggleMeasure()
-    if($('bed').classList.contains('active'))$('bed').click()
   }
   if(mode==='roam')tour.end()
   document.body.classList.toggle('roaming',entering)
@@ -153,6 +153,7 @@ function initView(view){
   clearMeasure()
   controls?.dispose()
   const top=view==='plan', ar=aspect()
+  inspector.view(top)
   camera=top?new T.OrthographicCamera(-1,1,1,-1,5,96000):new T.PerspectiveCamera(32,ar,8,96000)
   controls=new OrbitControls(camera,canvas)
   controls.target.copy(target)
@@ -271,9 +272,9 @@ function historyState(){
   $('undo').disabled=!undo.length
   $('redo').disabled=!redo.length
 }
-function record(before){
-  if(JSON.stringify(before)===JSON.stringify(snapshot()))return
-  undo.push(before)
+function record(before,preview){
+  if((preview===undefined||preview===bedVisible())&&JSON.stringify(before)===JSON.stringify(snapshot()))return
+  undo.push({rows:before,preview})
   if(undo.length>100)undo.shift()
   redo.length=0
   historyState()
@@ -288,8 +289,10 @@ function apply(list){
 }
 function step(src,dst){
   if(!src.length)return
-  dst.push(snapshot())
-  apply(src.pop())
+  const {rows,preview}=src.pop()
+  dst.push({rows:snapshot(),preview:preview===undefined?undefined:bedVisible()})
+  apply(rows)
+  if(preview!==undefined&&preview!==bedVisible())$('bed').click()
 }
 $('undo').onclick=()=>step(undo,redo)
 $('redo').onclick=()=>step(redo,undo)
@@ -454,6 +457,15 @@ const inspector=inspection(data,movable,select,(item,dx,dy)=>{
 positioning(data,{current:()=>selected,snapshot,apply:row=>edit(g=>place(g,row))})
 const detail=details(groups,root,{current:()=>selected,edit,notify,free:inspector.free,record,snapshot,sync:syncPanel,draw})
 const {place}=detail
+const bedVisible=()=>$('bed').classList.contains('active')
+routeDialog(data,{snapshot,initial,bedVisible,trial:(rows,preview)=>{
+  if(comparison||gesture)return
+  const before=snapshot(),wasOpen=bedVisible()
+  apply(rows)
+  if(preview!==wasOpen)$('bed').click()
+  record(before,wasOpen)
+  notify('已应用到试摆，可撤销。保存只同步摆位。')
+}})
 const shadeShell=shellShadows(groups,root)
 
 // Surface measurement. Distances are taken directly in scene units.

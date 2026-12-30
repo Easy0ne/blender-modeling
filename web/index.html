@@ -10,7 +10,7 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.9</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.10</span>
   <div class="spacer"></div>
   <span id="connection" hidden role="status"></span>
   <label id="lights" title="照明预览，切换不会改动布局"><i data-lucide="lightbulb"></i><select id="illumination" aria-label="照明预览"></select></label>
@@ -106,7 +106,7 @@
         <option value="750">75 cm</option><option value="900">90 cm</option>
       </select></label>
       <span>可容纳</span><span>偏窄</span>
-      <small>按圆形占地估算中心位置</small>
+      <button id="routes" class="solid"><i data-lucide="route"></i>两点路线对比</button>
     </div>
     <div class="zoom tray">
       <button title="放大" id="plus"><i data-lucide="plus"></i></button>
@@ -171,6 +171,32 @@
     <div class="bottom"><button id="reset"><i data-lucide="history"></i>恢复原始布局</button></div>
   </aside>
 </main>
+<dialog id="routeDialog" aria-labelledby="routeTitle">
+  <form method="dialog"><button aria-label="关闭路线对比"><i data-lucide="x"></i></button></form>
+  <div class="eyebrow">通道　/　俯视模拟</div>
+  <h2 id="routeTitle">两点之间能留多宽？</h2>
+  <div class="routeGrid">
+    <div class="routeMap">
+      <div class="routePins">
+        <button id="pickStart">A　起点</button><button id="pickEnd">B　终点</button>
+        <span>选端点后点图</span>
+      </div>
+      <canvas id="routePlan" aria-label="路线俯视图，点击更改端点，圆圈标出沿途较窄处"></canvas>
+      <p id="routeLocation"></p>
+    </div>
+    <section>
+      <select id="routePreset" aria-label="预设路线"></select>
+      <label class="routeScale">目标宽度 <output id="routeGoal"></output>
+        <input id="routeWidth" type="range" min="40" max="120" step="1" aria-label="目标宽度，厘米">
+      </label>
+      <div id="routeOptions" aria-label="选择布局查看路线"></div>
+      <div id="routeResult" role="status"></div>
+      <p id="routeTip"></p>
+      <button class="solid" id="tryRoute" hidden>应用到试摆</button>
+    </section>
+  </div>
+  <p class="routeFoot">以高 190 cm 的圆柱沿网格试走，绿色为可站的中心位置，虚线表示目标宽度不足。按模型估算，换摆过程与门外空间需另行核对。</p>
+</dialog>
 <dialog id="positioning" aria-labelledby="positionName">
   <form method="dialog"><button title="关闭定位" aria-label="关闭定位"><i data-lucide="x"></i></button></form>
   <div class="eyebrow">按墙距定位　/　俯视</div>

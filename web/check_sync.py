@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 
 web = Path(__file__).resolve().parent
-pack = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else web.parent/'private/v09'
+pack = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else web.parent/'private/v10'
 blender = web.parent/'blender'
 
 
