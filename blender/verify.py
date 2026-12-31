@@ -164,6 +164,31 @@ if data.get('axes'):
                 assert abs(panel.wall_offset(obj,axis,line)-126.5)<.01
         bpy.ops.home.action(action='origin')
     assert panel.snapshot(scene)==base
+    members=[o for o in panel.furniture(scene) if o.get('home_outline')]
+    if len(members)>=3:
+        lead, other, ref=members[:3]
+        bpy.ops.object.select_all(action='DESELECT')
+        lead.select_set(True)
+        other.select_set(True)
+        bpy.context.view_layer.objects.active=lead
+        start=other.location-lead.location
+        assert bpy.ops.home.arrange(mode='MOVE', x=30, y=-80, angle=90)=={'FINISHED'}
+        delta=other.location-lead.location
+        assert (delta-Vector((-start.y,start.x,start.z))).length<.00001
+        assert bpy.ops.home.arrange(mode='WALL', wall='0_0', gap=32)=={'FINISHED'}
+        line=data['axes'][0][0]
+        assert abs(min(panel.wall_offset(o,0,line) for o in (lead,other))-32)<.01
+        ref.select_set(True)
+        bpy.context.view_layer.objects.active=ref
+        original=ref.location.copy()
+        for side,axis,sign in [('L',0,-1),('R',0,1),('U',1,1),('D',1,-1)]:
+            assert bpy.ops.home.arrange(mode='GAP',side=side,gap=128.5)=={'FINISHED'}
+            edge=-sign*panel.wall_offset(ref,axis,('',0,-sign))
+            assert abs(min(panel.wall_offset(o,axis,('',edge,sign)) for o in (lead,other))-128.5)<.01
+            assert (ref.location-original).length<.00001
+        bpy.ops.home.action(action="reset")
+        assert panel.snapshot(scene)==base
+        print('PASS group rotation, wall alignment, stationary reference and four gaps')
 # Exercise the same actions as the sidebar, including a rotated support.
 for o in objs.values():
     if o['home_kind'] == 'joint':

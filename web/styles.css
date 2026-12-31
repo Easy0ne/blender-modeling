@@ -380,3 +380,72 @@ body:not(.roaming) .roamOnly,.comparing [data-view="roam"],
   #routeTip,.routeFoot{font-size:12px}
   #routeResult{margin:8px 0 4px;font-size:14px}
 }
+
+/* Furniture tools */
+#batchTools{display:flex;padding:9px 16px 0;gap:6px}
+#batchTools button{background:var(--tint);color:var(--accent);flex:1;white-space:nowrap;padding:0 5px}
+#batchTools button:hover,.layoutTool button[aria-pressed=true]{background:var(--accent);color:white}
+aside:not(.expanded){overflow-y:auto}
+.layoutTool{width:min(875px,95vw);max-height:94dvh}
+.layoutTool form[method=dialog]{float:right}
+.layoutGrid{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.layoutGrid>*{min-width:0}
+.toolMap{background:#edf1eb;border-radius:15px;padding:12px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.toolMap canvas{max-width:100%;max-height:46dvh;margin:auto}
+#groupMap{touch-action:none;cursor:grab}
+#groupMap:active{cursor:grabbing}
+.mapKey,.toolRow,.toolGap,.toolFoot{display:flex;align-items:center;gap:9px}
+.mapKey{font-size:12px;color:#4d6860;gap:14px}
+.mapKey span:before{content:"";display:inline-block;width:10px;height:10px;background:#14816d;border-radius:3px;margin-right:5px}
+.mapKey span+span:before{background:#6494ca}
+.mapKey span+span+span:before{background:#d97844}
+.layoutTool p,.toolFoot span{font-size:12px;line-height:1.55;color:var(--muted)}
+.layoutTool section p{margin-top:7px}
+.toolRow{justify-content:space-between;font-size:13px;margin-bottom:7px}
+.toolRow.divider{border-top:1px solid var(--rule);padding-top:10px;margin-top:13px}
+.toolRow.divider b{margin-right:auto}
+.toolRow button{background:#eef3ef;color:var(--accent)}
+.layoutTool input,.layoutTool select{accent-color:var(--accent);color:var(--ink);min-width:0}
+.toolRow input,.toolRow select{border:1px solid #cedbd6;border-radius:8px;padding:9px;font:inherit;background:white;flex:1}
+.toolRow #gapSide{flex:none}
+.toolGap{flex:1;min-width:0;white-space:nowrap}
+.stepsRow{align-items:flex-end;margin-top:12px}
+.stepsRow label{flex:1;min-width:0;font-size:12px;color:var(--muted)}
+.stepsRow input{display:block;margin-top:5px;width:100%;font-size:14px}
+#members,#auditList{border:1px solid var(--rule);border-radius:11px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#members{max-height:135px}
+#members label,#auditList button{display:flex;align-items:center;gap:7px;min-height:34px;font-size:13px;cursor:pointer;padding:4px 10px}
+#members label:has(:checked),#auditList button.active{background:#e0f2eb;color:var(--accent)}
+#members label:hover{background:#f1f6f4}
+#members input{width:16px;height:16px}
+#members small{margin-left:auto;color:var(--muted)}
+#groupReport,#auditInfo{font-size:13px;line-height:1.6;color:var(--accent)}
+#groupReport{flex:1}
+#groupReport.caution,#auditInfo.caution,#auditList .caution b{color:#ac471a}
+.toolFoot{border-top:1px solid var(--rule);padding-top:13px;margin-top:14px;justify-content:space-between}
+.toolFoot button{min-height:39px;padding:0 14px;white-space:nowrap}
+#auditList{max-height:255px;margin:10px 0 16px}
+#auditList button{width:100%;border-radius:0;justify-content:space-between;text-align:left;min-height:37px}
+#auditList b{font-weight:600;white-space:nowrap}
+#auditValue{font-variant-numeric:tabular-nums}
+#auditAmount{width:100%;margin:7px 0 14px}
+#auditInfo{padding:10px;background:#eef5ef;border-radius:10px}
+#auditInfo.caution{background:#fff1df}
+@media(max-width:720px){
+ aside:not(.expanded){overflow:hidden}
+ #batchTools{padding:7px 12px}
+ .layoutTool{padding:13px}
+ .layoutTool h2{font-size:18px;margin-bottom:8px}
+ .layoutGrid{grid-template-columns:minmax(0,1fr);gap:9px}
+ .toolMap{padding:7px;gap:4px}
+ .toolMap canvas{max-height:24dvh}
+ .layoutTool .toolRow{margin-bottom:4px}
+ .stepsRow,.toolRow.divider{margin-top:6px}
+ .toolRow.divider{padding-top:6px}
+ #members{max-height:104px}
+ #auditList{max-height:113px;margin:7px 0 10px}
+ #auditAmount{margin:4px 0 9px}
+ .toolFoot{flex-wrap:wrap;gap:5px;padding-top:8px;margin-top:8px}
+ .toolFoot #groupReport,.toolFoot span{flex:1 0 100%}
+ .toolFoot .solid{flex:1}
+}

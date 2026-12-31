@@ -2,14 +2,15 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 10, 0),
+    "version": (0, 11, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
 }
 
 import json
-from math import cos, degrees, isfinite, radians, sin
+from functools import lru_cache
+from math import floor, cos, degrees, isfinite, radians, sin
 from pathlib import Path
 
 import bpy
@@ -516,11 +517,109 @@ class HOME_OT_detail(bpy.types.Operator):
 def wall_offset(obj, axis, line):
     """Distance to an extended reference plane using the closed body only."""
     _, at, sign = line
-    points = json.loads(obj['home_outline'])
+    points = (json.loads(obj['home_outline']) if obj.get('home_outline') else
+              [(v[0]*1000, v[1]*1000) for v in obj.bound_box])
     a = obj.rotation_euler.z
     u, v = (cos(a), -sin(a)) if axis == 0 else (sin(a), cos(a))
     origin = obj.location[axis] * 1000
     return min(sign * (origin + x*u + y*v - at) for x,y in points)
+
+
+def arrangeable(o):
+    return not o.parent and (o.get('home_kind') == 'furniture' or
+                             o.get('home_kind') == 'prop' and abs(o.location.z) < .00001)
+
+
+def batch_move(objects, pivot, x, y, angle):
+    """Translate in mm, rotating the group around the active object's origin."""
+    u, v = pivot.location[:2]
+    a = radians(angle)
+    c, s = cos(a), sin(a)
+    for obj in objects:
+        dx, dy = obj.location.x-u, obj.location.y-v
+        obj.location.x = u + .001*x + c*dx - s*dy
+        obj.location.y = v + .001*y + s*dx + c*dy
+        obj.rotation_euler.z += a
+
+
+@lru_cache(maxsize=16)
+def wall_choices(raw):
+    # Keep dynamic enum strings alive for the Blender UI.
+    return [(str(axis)+'_'+str(i), 'XY'[axis]+' · '+line[0], '')
+            for axis, lines in enumerate(json.loads(raw)) for i, line in enumerate(lines)]
+
+
+def reference_planes(self, context):
+    if context is None:
+        return []
+    return wall_choices(context.scene.get('home_axes', '[]'))
+
+
+class HOME_OT_arrange(bpy.types.Operator):
+    bl_idname = 'home.arrange'
+    bl_label = '组合摆放'
+    bl_options = {'UNDO'}
+    mode: bpy.props.EnumProperty(items=[('MOVE','组合移动',''), ('WALL','沿墙摆正',''), ('GAP','家具留缝','')])
+    x: bpy.props.FloatProperty(name='X 移动 (mm)', min=-100000, max=100000)
+    y: bpy.props.FloatProperty(name='Y 移动 (mm)', min=-100000, max=100000)
+    angle: bpy.props.FloatProperty(name='旋转 (°)', min=-36000, max=36000)
+    gap: bpy.props.FloatProperty(name='间距 (mm)', min=0, max=100000)
+    wall: bpy.props.EnumProperty(name='参考墙', items=reference_planes)
+    side: bpy.props.EnumProperty(name='位于参照物', items=[
+        ('R','右侧 +X',''), ('L','左侧 −X',''), ('U','上方 +Y',''), ('D','下方 −Y','')])
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self, width=354)
+
+    def draw(self, context):
+        layout = self.layout
+        active = context.active_object
+        if self.mode == 'MOVE':
+            layout.label(text='绕活动物体旋转 · '+active.name)
+            for k in ('x', 'y', 'angle'):
+                layout.prop(self, k)
+        else:
+            if self.mode == 'GAP':
+                layout.label(text='固定最后选中的参照 · '+active.name)
+                layout.prop(self, 'side')
+            else:
+                layout.label(text='摆正活动物体，组合一起转动')
+                layout.prop(self, 'wall')
+            layout.prop(self, 'gap')
+            layout.label(text='按关闭外沿投影定位，应用后请检查重叠')
+
+    def execute(self, context):
+        pivot = context.active_object
+        roots = [o for o in context.selected_objects if arrangeable(o)]
+        if not pivot or pivot not in roots or context.mode != 'OBJECT':
+            self.report({'WARNING'}, '请选择家具或独立落地物品')
+            return {'CANCELLED'}
+        try:
+            snapshot(context.scene)
+            if self.mode == 'MOVE':
+                batch_move(roots, pivot, self.x, self.y, self.angle)
+                return {'FINISHED'}
+            if self.mode == 'GAP':
+                roots.remove(pivot)
+                if not roots:
+                    self.report({'WARNING'}, '先选要移动的物品，再按 Shift 加选参照家具')
+                    return {'CANCELLED'}
+                axis = int(self.side in ('U','D'))
+                sign = 1 if self.side in ('R','U') else -1
+                at = -sign * wall_offset(pivot, axis, ('', 0, -sign))
+                line = ('', at, sign)
+            else:
+                axis, ref = map(int, self.wall.split('_'))
+                line = json.loads(context.scene['home_axes'])[axis][ref]
+                angle = degrees(pivot.rotation_euler.z)
+                batch_move(roots, pivot, 0, 0, 90*floor(angle/90+.5)-angle)
+            delta = self.gap - min(wall_offset(obj, axis, line) for obj in roots)
+            for obj in roots:
+                obj.location[axis] += line[2]*delta*.001
+        except (ValueError, KeyError, IndexError) as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
 
 
 class HOME_OT_offset(bpy.types.Operator):
@@ -607,6 +706,20 @@ class HOME_PT_layout(bpy.types.Panel):
             layout.operator('home.bed', text='收起沙发床' if opened else '展开沙发床', depress=opened)
             if opened:
                 layout.label(text='仅预览，通道与重叠请在网页检查')
+        active = context.active_object
+        if active and arrangeable(active) and active.select_get():
+            count = sum(arrangeable(o) for o in context.selected_objects)
+            batch = layout.box()
+            batch.label(text=f'组合摆放 · {count} 件')
+            row = batch.row(align=True)
+            row.operator('home.arrange', text='移动旋转').mode = 'MOVE'
+            if scene.get('home_axes','[]') != '[]':
+                row.operator('home.arrange', text='沿墙摆正').mode = 'WALL'
+            if count > 1:
+                row.operator('home.arrange', text='家具留缝').mode = 'GAP'
+                batch.label(text='留缝时固定最后选中的物体')
+        if active and active.get('home_kind') == 'joint':
+            layout.label(text='开启路径可在网页「开合检查」查看')
         if scene.camera and scene.camera.get('home_eye'):
             layout.label(text="跟随座位 · " + scene.camera.parent.name)
             layout.prop(scene, "home_eye_cm", text="坐姿眼高 (cm)", slider=True)
@@ -707,7 +820,7 @@ class HOME_PT_layout(bpy.types.Panel):
         layout.operator("home.action", text="恢复原始布局").action = 'reset'
 
 
-classes = (HOME_OT_bed, HOME_OT_offset, HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
+classes = (HOME_OT_arrange, HOME_OT_bed, HOME_OT_offset, HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
 
 
 def register():

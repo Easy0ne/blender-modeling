@@ -121,6 +121,59 @@ function tilted(parts,angle) {
   })
 }
 
+// Test a drawer's entire translation analytically. For a hinged cabinet
+// door, bound each angular interval by expanding the midpoint boxes by
+// the longest possible arc swept by a corner. Only subdivide near contact.
+function cabinetTravel(g,owner,others) {
+  const [dx,dy,angle,tilt]=g.motion
+  if(tilt||angle&&(dx||dy))return null
+  const start=toWorld(motion(g,0),owner),yaw=start.yaw*rad
+  const at=t=>g.parts.map(part=>worldBox(part,start.pos,yaw+angle*rad*t))
+  const boxes=at(0)
+  const z=bounds(boxes)
+  const obstacles=others.filter(o=>o!==g&&o.id!==g.mount&&Math.abs(o.bounds.z-z.z)<o.bounds.h+z.h-EPS)
+  const length=Math.hypot(dx,dy)
+  let fraction=1,blocker=null
+  if(!angle){
+    if(!length)return null
+    const a=owner.yaw*rad
+    const dir={x:(dx*Math.cos(a)-dy*Math.sin(a))/length,y:(dx*Math.sin(a)+dy*Math.cos(a))/length}
+    for(const other of obstacles)for(const p of boxes)for(const q of other.boxes){
+      if(Math.abs(q.x-p.x)>p.hx+q.hx+Math.abs(dir.x)*length||
+         Math.abs(q.y-p.y)>p.hy+q.hy+Math.abs(dir.y)*length)continue
+      const hit=sweep(p,q,dir)
+      if(!hit||hit.hi<=EPS||hit.lo>=fraction*length-EPS)continue
+      fraction=Math.max(0,hit.lo/length)
+      blocker=other
+    }
+  }else{
+    const radii=g.parts.map(({pos:[x,y],half:[u,v]})=>Math.hypot(x,y)+Math.hypot(u,v))
+    const maxRadius=Math.max(...radii)
+    function visit(lo,hi,candidates){
+      const mid=(lo+hi)/2, halfArc=Math.abs(angle)*rad*(hi-lo)/2
+      const parts=at(mid)
+      for(const [i,b] of parts.entries()){
+        const pad=radii[i]*halfArc
+        b.a+=pad;b.b+=pad
+        b.hx+=pad*(Math.abs(b.i)+Math.abs(b.j))
+        b.hy+=pad*(Math.abs(b.i)+Math.abs(b.j))
+      }
+      const envelope={boxes:parts,bounds:bounds(parts)}
+      const possible=candidates.filter(o=>hits(envelope,o))
+      if(!possible.length)return false
+      if(halfArc*maxRadius<=.25){
+        fraction=lo
+        blocker=possible[0]
+        return true
+      }
+      return visit(lo,mid,possible)||visit(mid,hi,possible)
+    }
+    visit(0,1,obstacles)
+  }
+  return {id:g.id,name:g.name,fraction,blocker:blocker?.name,blockerId:blocker?.id,
+    total:Math.abs(angle)||length,unit:angle?'°':'mm'}
+}
+
 export function spaceChecker(data) {
   const bed=bedFor(data)
   const entries=data.groups.filter(g=>['furniture','wall','fixture','ceiling','prop','joint'].includes(g.kind))
@@ -199,7 +252,23 @@ export function spaceChecker(data) {
     const map=diameter=>clearances(data.room,entriesNow.flatMap(g=>g.boxes),diameter)
     // Compute the more expensive distance field only on explicit route checks.
     const field=()=>clearances(data.room,entriesNow.flatMap(g=>g.boxes.map(b=>({...b,label:g.name,kind:g.kind}))),1200,true)
-    return {issues,travel,map,free,field}
+    function opening(id) {
+      const g=byId.get(id)
+      if(g?.kind!=='joint'||byId.get(g.mount)?.kind!=='furniture')return null
+      return cabinetTravel(g,poseById.get(g.mount)??byId.get(g.mount),entriesNow)
+    }
+    function plan(){
+      return entriesNow.filter(g=>g.kind!=='limit'&&g.kind!=='ceiling').map(g=>({
+        id:g.id,owner:g.kind==='bed'?bed.id:g.mount,kind:g.kind,boxes:g.boxes,
+        name:g.name,bounds:g.bounds
+      }))
+    }
+    function trace(id,t){
+      const g=byId.get(id)
+      const pose=toWorld(motion(g,t),poseById.get(g.mount)??byId.get(g.mount))
+      return g.parts.map(p=>worldBox(p,pose.pos,pose.yaw*rad))
+    }
+    return {issues,travel,map,free,field,opening,plan,trace}
   }
   return {bed,update}
 }

@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v10/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v11/home.html')
 errors, requests = [], []
 
 
@@ -112,6 +112,17 @@ with sync_playwright() as runner:
         assert tab.input_value('#px') == '750' and tab.input_value('#py') == '2100'
         tab.click('#undo')
         assert tab.input_value('#px') == '2100' and tab.is_disabled('#undo')
+        tab.click('#arrange')
+        assert tab.is_checked('#members input[value="demo-table"]')
+        tab.fill('#moveX', '110')
+        tab.click('#applyGroup')
+        assert tab.input_value('#px') == '2210'
+        tab.click('#undo')
+        assert tab.input_value('#px') == '2100' and tab.is_disabled('#undo')
+        tab.click('#audit')
+        assert tab.locator('#auditList button').count() == 1
+        assert '可全开' in tab.inner_text('#auditList')
+        tab.keyboard.press('Escape')
     tab.click('#walk')
     assert tab.is_visible('#passage')
     tab.select_option('#width', '900')

@@ -1,3 +1,5 @@
+import {arrangeDialog} from './arrange-dialog.js'
+import {cabinets} from './cabinet.js'
 import {routeDialog} from './route-dialog.js'
 import {positioning} from './positioning.js'
 import {measurements} from './measurements.js'
@@ -458,6 +460,16 @@ positioning(data,{current:()=>selected,snapshot,apply:row=>edit(g=>place(g,row))
 const detail=details(groups,root,{current:()=>selected,edit,notify,free:inspector.free,record,snapshot,sync:syncPanel,draw})
 const {place}=detail
 const bedVisible=()=>$('bed').classList.contains('active')
+const tools={current:()=>selected,snapshot,bedVisible,commit:(rows,id)=>{
+  if(gesture||comparison)return
+  const before=snapshot()
+  apply(rows)
+  record(before)
+  select(movable.find(item=>item.id===id))
+  notify('已应用到试摆，可撤销')
+}}
+arrangeDialog(data,movable,tools)
+cabinets(data,tools)
 routeDialog(data,{snapshot,initial,bedVisible,trial:(rows,preview)=>{
   if(comparison||gesture)return
   const before=snapshot(),wasOpen=bedVisible()

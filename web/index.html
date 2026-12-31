@@ -10,7 +10,7 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.10</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.11</span>
   <div class="spacer"></div>
   <span id="connection" hidden role="status"></span>
   <label id="lights" title="照明预览，切换不会改动布局"><i data-lucide="lightbulb"></i><select id="illumination" aria-label="照明预览"></select></label>
@@ -161,6 +161,10 @@
         </section>
       </div>
     </div>
+    <div id="batchTools">
+      <button id="arrange"><i data-lucide="layers"></i>组合摆放</button>
+      <button id="audit"><i data-lucide="scan"></i>开合检查</button>
+    </div>
     <nav id="categories" aria-label="选择类别">
       <button data-kind="furniture" class="active">家具</button>
       <button data-kind="prop">物品</button>
@@ -171,6 +175,71 @@
     <div class="bottom"><button id="reset"><i data-lucide="history"></i>恢复原始布局</button></div>
   </aside>
 </main>
+<dialog id="arrangeDialog" class="layoutTool" aria-labelledby="arrangeTitle">
+  <form method="dialog"><button aria-label="关闭组合摆放"><i data-lucide="x"></i></button></form>
+  <div class="eyebrow">俯视　/　毫米</div>
+  <h2 id="arrangeTitle">组合摆放</h2>
+  <div class="layoutGrid">
+    <div class="toolMap">
+      <div class="mapKey"><span>选中</span><span>参照</span><span>重叠</span></div>
+      <canvas id="groupMap" aria-label="在俯视图上点选家具或拖动已选组合"></canvas>
+      <p>点图加选或取消，拖动绿色区域移动组合</p>
+    </div>
+    <section>
+      <div class="toolRow"><b id="chosenCount"></b><button id="clearGroup">清空选择</button></div>
+      <div id="members" aria-label="勾选要一起移动的物品"></div>
+      <p id="pivotName"></p>
+      <div class="toolRow stepsRow">
+        <label>水平 X<input id="moveX" type="number" step="any" value="0"></label>
+        <label>纵向 Y<input id="moveY" type="number" step="any" value="0"></label>
+        <label>旋转 °<input id="moveAngle" type="number" step="any" value="0"></label>
+        <button id="rotateGroup" title="逆时针转 90°" aria-label="组合逆时针转 90°"><i data-lucide="rotate-ccw"></i>90°</button>
+      </div>
+      <div class="toolRow divider">
+        <b>定位方式</b>
+        <button id="wallMode">沿墙摆正</button><button id="gapMode">家具留缝</button>
+      </div>
+      <div class="toolRow">
+        <select id="wallLine" aria-label="参考墙"></select>
+        <select id="gapObject" aria-label="参考家具" hidden></select>
+        <select id="gapSide" aria-label="位于参考家具哪一侧" hidden>
+          <option value="R">右侧</option><option value="L">左侧</option>
+          <option value="U">上方</option><option value="D">下方</option>
+        </select>
+      </div>
+      <div class="toolRow">
+        <label class="toolGap">间距 mm<input type="number" id="targetGap" min="0" step="any" value="0"></label>
+        <button id="alignGroup">定位预览</button>
+      </div>
+      <p id="gapHint"></p>
+    </section>
+  </div>
+  <div class="toolFoot">
+    <div id="groupReport" role="status"></div>
+    <button id="resetGroup">复位</button><button class="solid" id="applyGroup" disabled>应用到试摆</button>
+  </div>
+</dialog>
+<dialog id="auditDialog" class="layoutTool" aria-labelledby="auditTitle">
+  <form method="dialog"><button aria-label="关闭开合检查"><i data-lucide="x"></i></button></form>
+  <div class="eyebrow">柜门与抽屉　/　逐件检查</div>
+  <h2 id="auditTitle">开合检查</h2>
+  <div class="layoutGrid">
+    <div class="toolMap">
+      <div class="mapKey"><span>预览位置</span><span>开启范围</span><span>障碍</span></div>
+      <canvas id="swingMap" aria-label="柜门与抽屉开启范围俯视图"></canvas>
+      <p id="swingName"></p>
+    </div>
+    <section>
+      <b id="auditSummary"></b>
+      <div id="auditList" aria-label="逐件开合结果"></div>
+      <div class="toolRow"><label for="auditAmount">预览开度</label><b id="auditValue"></b></div>
+      <input id="auditAmount" type="range" min="0" max="100" value="100">
+      <div id="auditInfo" role="status"></div>
+      <p>从关闭位置逐件试开，其他物件保持当前状态。按外廓估算，不含五金限位，请复核实际行程。</p>
+    </section>
+  </div>
+  <div class="toolFoot"><span>滑杆只预览。应用后可一步撤销。</span><button class="solid" id="applyOpening">应用开度</button></div>
+</dialog>
 <dialog id="routeDialog" aria-labelledby="routeTitle">
   <form method="dialog"><button aria-label="关闭路线对比"><i data-lucide="x"></i></button></form>
   <div class="eyebrow">通道　/　俯视模拟</div>
