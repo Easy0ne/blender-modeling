@@ -1,8 +1,12 @@
 // Synthetic room for a fresh checkout. All dimensions are in mm.
+import {readFileSync} from 'node:fs'
+import {boards} from './boards.mjs'
+const finishBook=JSON.parse(readFileSync(new URL('./finishes.json',import.meta.url),'utf8'))
 const box = (pos,size,color,r=0) => ({type:'box',pos,size,color,r,mat:'plain',rot:[0,0,0]})
 const group = (kind,id,name,pos,...parts) => ({kind,id,name,pos,parts,yaw:0,source:'虚构示例'})
 const oak='#bd9163', mint='#498e82', wall='#eee8db'
-export default {
+const demo={
+  finishBook,
   demo:true,room:{width:4200,length:4500,height:2700,orientation:{windowAzimuth:225,northYaw:-45}},
   routes:[{name:'示例 · 斜穿客厅',start:[3200,750],end:[580,3600]}],
   routeTrials:[{name:'靠边摆放',note:'试着将茶几移向右侧，书册随桌移动。',bed:false,
@@ -41,3 +45,12 @@ export default {
       box([0,-197,278],[875,22,300],oak,3),box([0,260,344],[180,45,24],oak,3))}
   ]
 }
+for(const g of demo.groups){
+  if(g.kind==='floor')g.plankParts=boards([[0,0,4200,4500]])
+  for(const p of g.parts){
+    p.zone={floor:'floor',north:'accent',east:'paint','demo-seat':'sofa','demo-cabinet':'cabinet','demo-drawer':'cabinet'}[g.id]
+    if(p.zone==='paint')p.mat='plaster'
+    if(p.zone==='sofa')p.mat='fabric'
+  }
+}
+export default demo

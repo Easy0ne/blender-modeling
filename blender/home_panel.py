@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 11, 0),
+    "version": (0, 12, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -58,6 +58,65 @@ def pose_row(o, base=False):
     return row
 
 
+def finish_state(scene):
+    return json.loads(scene.get("home_finishes", "{}"))
+
+
+def finish_changes(scene, choices):
+    """Check the entire change, including inactive meshes, before the first write."""
+    book = json.loads(scene.get('home_finish_book', '{}'))
+    zones = book.get('zones', {})
+    if not isinstance(choices, dict) or any(
+            not isinstance(key, str) or key not in zones.get(zone, {}).get('choices', {})
+            for zone, key in choices.items()):
+        raise ValueError('材质选项无效，请使用与场景匹配的方案')
+    current = finish_state(scene)
+    slots, floors = [], []
+    if not zones:
+        return slots, floors
+
+    def floor_mesh(obj, values):
+        opt = zones['floor']['choices'].get(values.get('floor'), {})
+        return obj.get('home_planks' if opt.get('mat') == 'wood' else 'home_tiles')
+
+    for o in scene.objects:
+        if 'home_id' not in o or o.type != 'MESH':
+            continue
+        meshes = [o.data]
+        if 'home_tiles' in o:
+            meshes = [o.get('home_tiles'), o.get('home_planks')]
+            if o.data != floor_mesh(o, current):
+                raise ValueError('地面已手调，请在副本上试装修')
+            floors.append((o, floor_mesh(o, choices)))
+        elif 'home_folded' in o:
+            meshes = [o.get('home_folded'), o.get('home_unfolded')]
+        for mesh in meshes:
+            if not mesh or not mesh.is_editable:
+                raise ValueError('缺少可编辑的材质网格')
+            for index, zone in json.loads(mesh.get('home_zones', '{}')).items():
+                prefix = 'home_finish_'+index+'_'
+                old = mesh.get(prefix+current.get(zone, ''))
+                new = mesh.get(prefix+choices.get(zone, ''))
+                i = int(index)
+                if (not old or not new or i >= len(mesh.materials) or mesh.materials[i] != old
+                        or (o.data == mesh and o.material_slots[i].link != 'DATA')):
+                    raise ValueError(o.name+' 的材质槽已手调或缺失，请先保留副本')
+                if old != new:
+                    slots.append((mesh, i, new))
+    return slots, floors
+
+
+def apply_finishes(scene, choices):
+    slots, floors = finish_changes(scene, choices)
+    for mesh, index, mat in slots:
+        mesh.materials[index] = mat
+    for obj, mesh in floors:
+        if obj.data != mesh:
+            obj.data = mesh
+    if scene.get('home_finish_book'):
+        scene['home_finishes'] = json.dumps(choices)
+
+
 def snapshot(scene):
     items = editable(scene)
     if not items or len(items) != len({o["home_id"] for o in items}):
@@ -80,6 +139,7 @@ def snapshot(scene):
     return {
         "version": 2 if any(o["home_kind"] != "furniture" for o in items) else 1,
         "units": "mm", "scene": scene["geometry_sha256"][:16],
+        **({"finishes": finish_state(scene)} if finish_state(scene) else {}),
         "groups": [pose_row(o) for o in items]
     }
 
@@ -163,6 +223,7 @@ def load_layout(scene, layout):
                 if target in changed:
                     refit(vals, o["home_footprint"], mount["home_surface"])
         poses[key] = (vals, mount)
+    apply_finishes(scene, layout.get('finishes', {}))
     for key, (vals, mount) in poses.items():
         obj = items[key]
         if obj["home_kind"] == "prop":
@@ -183,6 +244,8 @@ def unchanged(scene, current):
     """Only follow a save on top of the as-built layout or our last applied pose."""
     if scene.get("home_received"):
         return json.loads(scene["home_received"]) == current
+    if current.get('finishes'):
+        return False
     for o, row in zip(editable(scene), current["groups"]):
         base = pose_row(o, True)
         if row.get("parent") != base.get("parent") or row.get("open", 0) != 0:
@@ -677,6 +740,32 @@ class HOME_OT_bed(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class HOME_OT_finish(bpy.types.Operator):
+    bl_idname = 'home.finish'
+    bl_label = '试换材质'
+    bl_options = {'UNDO'}
+    key: StringProperty()
+
+    def execute(self, context):
+        scene = context.scene
+        try:
+            presets = json.loads(scene['home_finish_book'])['presets']
+            before = finish_state(scene)
+            if self.key == 'previous':
+                choices = json.loads(scene['home_before_finish'])
+            elif self.key == 'original':
+                choices = {}
+            else:
+                choices = presets[self.key]['finishes']
+            apply_finishes(scene, choices)
+            if choices != before:
+                scene['home_before_finish'] = json.dumps(before)
+        except (ValueError, KeyError, RuntimeError, TypeError) as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
 class HOME_PT_layout(bpy.types.Panel):
     bl_idname = "HOME_PT_layout"
     bl_label = "住宅布局"
@@ -700,6 +789,21 @@ class HOME_PT_layout(bpy.types.Panel):
         row.operator("home.sync", text="应用最新版").action = "read"
         if scene.get("home_backup"):
             shared.operator("home.sync", text="切换前后布局", icon='ARROW_LEFTRIGHT').action = 'previous'
+        if scene.get('home_finish_book'):
+            book = json.loads(scene['home_finish_book'])
+            current = finish_state(scene)
+            box = layout.box()
+            box.label(text='试装修 · 仅切换材质', icon='MATERIAL')
+            row = box.row(align=True)
+            for key, preset in book['presets'].items():
+                row.operator('home.finish', text=preset['name'], depress=current == preset['finishes']).key=key
+            row = box.row(align=True)
+            row.operator('home.finish', text='原貌材质', depress=not current).key='original'
+            if 'home_before_finish' in scene:
+                row.operator('home.finish', text='切换前后材质').key='previous'
+            for zone, key in current.items():
+                spec = book['zones'][zone]
+                box.label(text=spec['name']+' · '+spec['choices'][key]['name'])
         sofa = convertible(scene)
         if sofa:
             opened = sofa.data == sofa['home_unfolded']
@@ -820,7 +924,7 @@ class HOME_PT_layout(bpy.types.Panel):
         layout.operator("home.action", text="恢复原始布局").action = 'reset'
 
 
-classes = (HOME_OT_arrange, HOME_OT_bed, HOME_OT_offset, HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
+classes = (HOME_OT_finish, HOME_OT_arrange, HOME_OT_bed, HOME_OT_offset, HOME_OT_light, HOME_OT_detail, HOME_OT_sync, HOME_OT_action, HOME_OT_import, HOME_OT_export, HOME_PT_layout)
 
 
 def register():

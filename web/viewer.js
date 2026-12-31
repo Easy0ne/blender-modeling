@@ -1,3 +1,4 @@
+import {finishStudio} from './finish-studio.js'
 import {arrangeDialog} from './arrange-dialog.js'
 import {cabinets} from './cabinet.js'
 import {routeDialog} from './route-dialog.js'
@@ -7,7 +8,7 @@ import baseLights from '../lighting.json'
 import sunlight from '../sunlight.json'
 import {directions,lightModes} from './sun.js'
 import {details,rowFor} from './details.js'
-import {layoutSchema,original} from './layout.mjs'
+import {layoutSchema,original,readFinishes} from './layout.mjs'
 import {passage} from './passage.js'
 import {seatTracker} from './interior.js'
 import {viewSettings} from './view-settings.js'
@@ -16,7 +17,7 @@ import {savedLayouts} from './sync.js'
 import {contactShading} from "./ambient.js"
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { createIcons,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
+import { createIcons,Palette,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
   Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList,Navigation,SlidersHorizontal } from 'lucide'
 import {inspection} from './inspection.js'
@@ -31,7 +32,7 @@ const renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:true})
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFSoftShadowMap
 stage.append(canvas)
-const {groups,movable,root,materials}=model(data,scene)
+const {groups,movable,root,materials,showFinishes}=model(data,scene)
 const presets=lightModes(baseLights,sunlight,room.orientation)
 const {relight,resolution}=lighting(scene,data,materials)
 const backdrop=skyDome(scene)
@@ -269,14 +270,39 @@ function notify(msg){
 const schema=layoutSchema(data,$('data').dataset.key)
 const initial=movable.map(original)
 const snapshot=()=>movable.map(rowFor)
+let finishes={}
+function previewFinishes(values){
+  showFinishes(values)
+  draw()
+}
+function setFinishes(values){
+  finishes=readFinishes(data.finishBook,values)
+  $('decorate').classList.toggle('active',!!Object.keys(finishes).length)
+  previewFinishes(finishes)
+}
+finishStudio(data.finishBook,{
+  current:()=>finishes,preview:previewFinishes,
+  context:()=>{
+    const view=mode==='seat'?seatpoint:mode==='inside'?viewpoint:null
+    const name=view?.selectedOptions[0]?.textContent??(mode==='plan'?'俯视':'全景')
+    return name+'　·　'+$('illumination').selectedOptions[0].textContent
+  },
+  commit:values=>{
+    const before=finishes
+    setFinishes(values)
+    record(snapshot(),undefined,before)
+    notify('材质已应用到试摆，可撤销')
+  }
+})
 const undo=[],redo=[]
 function historyState(){
   $('undo').disabled=!undo.length
   $('redo').disabled=!redo.length
 }
-function record(before,preview){
-  if((preview===undefined||preview===bedVisible())&&JSON.stringify(before)===JSON.stringify(snapshot()))return
-  undo.push({rows:before,preview})
+function record(before,preview,previous=finishes){
+  if((preview===undefined||preview===bedVisible())&&JSON.stringify(previous)===JSON.stringify(finishes)
+     &&JSON.stringify(before)===JSON.stringify(snapshot()))return
+  undo.push({rows:before,preview,finishes:previous})
   if(undo.length>100)undo.shift()
   redo.length=0
   historyState()
@@ -291,8 +317,9 @@ function apply(list){
 }
 function step(src,dst){
   if(!src.length)return
-  const {rows,preview}=src.pop()
-  dst.push({rows:snapshot(),preview:preview===undefined?undefined:bedVisible()})
+  const {rows,preview,finishes:target}=src.pop()
+  dst.push({rows:snapshot(),finishes,preview:preview===undefined?undefined:bedVisible()})
+  setFinishes(target)
   apply(rows)
   if(preview!==undefined&&preview!==bedVisible())$('bed').click()
 }
@@ -631,7 +658,8 @@ function persist(update){
   }
 }
 function layout(){
-  return {version:schema.version,units:'mm',scene:$('data').dataset.key,groups:snapshot()}
+  return {version:schema.version,units:'mm',scene:$('data').dataset.key,groups:snapshot(),
+    ...(Object.keys(finishes).length?{finishes}:{})}
 }
 function validateLayout(obj){
   return schema.read(obj,true)
@@ -639,15 +667,16 @@ function validateLayout(obj){
 function loadLayout(obj){
   const rows=validateLayout(obj)
   if(!rows)return
-  const old=snapshot()
+  const old=snapshot(),previous=finishes
+  setFinishes(obj.finishes)
   apply(rows)
-  record(old)
+  record(old,undefined,previous)
   notify(data.layoutAdditions?.scenes.includes(obj.scene)?'已保留旧布局并补入新增物品，请检查重叠':schema.revision(obj)?'已按新版台面调整跟随物品，请检查摆放':schema.legacy(obj)?'已迁移旧方案，新增物品按初始位置放置':'布局已载入，可撤销')
 }
 // Two read-only views share one camera. Leaving always returns to the draft
 // without adding a history entry or publishing either layout.
 let comparison=null
-function compare(name,rows) {
+function compare(name,rows,target={}) {
   if(!rows)return
   const draft=snapshot()
   const count=draft.filter(g=>{
@@ -655,10 +684,11 @@ function compare(name,rows) {
     if('open' in g)return Math.abs(other.open-g.open)>.00001
     return g.parent!==other.parent||Math.abs(other.yaw-g.yaw)>.001||other.pos.some((n,i)=>Math.abs(n-g.pos[i])>.01)
   }).length
-  comparison={draft,rows}
+  const changed=Object.keys(data.finishBook?.zones??{}).filter(k=>finishes[k]!==target[k]).length
+  comparison={draft,rows,finishes,target}
   $('library').close()
   if(ruler)toggleMeasure()
-  $('difference').textContent=count+' 件有变化'
+  $('difference').textContent=count+' 件有变化'+(changed?' · '+changed+' 处材质':'')
   $('other').textContent=name
   $('other').title=name
   document.body.classList.add('comparing')
@@ -669,6 +699,7 @@ function compare(name,rows) {
 function switchLayout(other) {
   $('current').classList.toggle('active',!other)
   $('other').classList.toggle('active',other)
+  setFinishes(other?comparison.target:comparison.finishes)
   apply(other?comparison.rows:comparison.draft)
 }
 function endCompare(){
@@ -719,7 +750,7 @@ function listSlots(){
     const diff=document.createElement('button')
     diff.textContent='对比'
     diff.onclick=()=>{
-      try{compare(s.name,validateLayout(s))}catch(e){$('library').close();notify(e.message)}
+      try{compare(s.name,validateLayout(s),s.finishes)}catch(e){$('library').close();notify(e.message)}
     }
     row.append(open,diff,del)
     list.append(row)
@@ -749,7 +780,7 @@ $('file').onchange=async ev=>{
   }catch{notify('导入失败，请检查 JSON 布局与本房间的物品编号是否匹配')}
   ev.target.value=''
 }
-createIcons({icons:{Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
+createIcons({icons:{Palette,Box,Armchair,Footprints,SquareDashed,Undo2,Redo2,Layers,BookmarkPlus,
   Plus,Minus,Scan,PanelsTopLeft,PanelTop,Ruler,X,RotateCcw,RotateCw,History,Download,Upload,
   Route,Magnet,BedDouble,Sofa,Monitor,Table2,Piano,LibraryBig,Archive,Trash2,ChevronUp,Lightbulb,ClipboardList,Navigation,SlidersHorizontal}})
 resize()

@@ -1,0 +1,39 @@
+{
+  "zones": {
+    "paint": {"name":"墙漆","choices":{
+      "milk":{"name":"暖瓷白","color":"#f5f0e5","mat":"plaster"},
+      "lime":{"name":"石灰米","color":"#ddd3be","mat":"plaster"},
+      "mist":{"name":"晨雾灰","color":"#dce1df","mat":"plaster"},
+      "rose":{"name":"浅陶粉","color":"#e6ccbf","mat":"plaster"}
+    }},
+    "accent": {"name":"沙发墙","choices":{
+      "milk":{"name":"暖瓷白","color":"#f5f0e5","mat":"plaster"},
+      "sage":{"name":"鼠尾草","color":"#9ba999","mat":"plaster"},
+      "clay":{"name":"陶土红","color":"#b9775c","mat":"plaster"},
+      "lagoon":{"name":"灰湖蓝","color":"#718e98","mat":"plaster"}
+    }},
+    "floor": {"name":"地面","choices":{
+      "oak":{"name":"浅橡木","color":"#d4ac7c","mat":"wood"},
+      "smoke":{"name":"烟熏木","color":"#90674d","mat":"wood"},
+      "shell":{"name":"象牙砖","color":"#e6ded0","mat":"tile"},
+      "stone":{"name":"云灰砖","color":"#afb4b4","mat":"tile"}
+    }},
+    "cabinet": {"name":"柜体","choices":{
+      "oak":{"name":"白橡木","color":"#d6b589","mat":"wood"},
+      "walnut":{"name":"黑胡桃","color":"#76503a","mat":"wood"},
+      "chalk":{"name":"奶油漆","color":"#efe9dc","mat":"lacquer"},
+      "pine":{"name":"松针漆","color":"#405d58","mat":"lacquer"}
+    }},
+    "sofa": {"name":"沙发布","choices":{
+      "oat":{"name":"燕麦麻","color":"#d6c5a9","mat":"linen"},
+      "moss":{"name":"苔绿织布","color":"#667657","mat":"fabric"},
+      "ginger":{"name":"焦糖织布","color":"#b8744b","mat":"fabric"},
+      "slate":{"name":"靛蓝麻","color":"#465e78","mat":"linen"}
+    }}
+  },
+  "presets": {
+    "grove":{"name":"林间浅木","finishes":{"paint":"milk","accent":"sage","floor":"oak","cabinet":"oak","sofa":"oat"}},
+    "earth":{"name":"陶土胡桃","finishes":{"paint":"lime","accent":"clay","floor":"smoke","cabinet":"walnut","sofa":"oat"}},
+    "tide":{"name":"海盐蓝调","finishes":{"paint":"mist","accent":"lagoon","floor":"shell","cabinet":"chalk","sofa":"slate"}}
+  }
+}

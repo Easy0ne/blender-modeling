@@ -89,7 +89,7 @@ export function floorPolish(scene,groups,renderer){
   // A second reflector must never render the first one's reflection.
   // Prefer the dressing mirror when the framed face is in view.
   const owner=groups.find(g=>g.mirror)
-  if(!owner)return on=>{layer.visible=!!on}
+  if(!owner)return on=>{layer.visible=!!on&&!!tiles.parent}
   const {bottom,top,radius,front}=owner.mirror
   const shape=new T.Shape()
   shape.moveTo(-radius,bottom)
@@ -113,6 +113,6 @@ export function floorPolish(scene,groups,renderer){
     frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     const eye=owner.node.worldToLocal(camera.position.clone())
     mirror.visible=eye.y<front&&eye.length()<4000&&frustum.intersectsObject(mirror)
-    layer.visible=!mirror.visible
+    layer.visible=!mirror.visible&&!!tiles.parent
   }
 }

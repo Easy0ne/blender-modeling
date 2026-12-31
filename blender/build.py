@@ -192,15 +192,23 @@ def collection(name):
     bpy.context.scene.collection.children.link(col)
     return col
 
-def build_mesh(group, profiles):
+def swatch_color(hexcode, tone):
+    # Match the linear-light multiplier used on the web for seams and boards.
+    def encode(c):
+        value = min(1, c*tone)
+        return round(255*(12.92*value if value <= .0031308 else 1.055*value**(1/2.4)-.055))
+    return '#' + ''.join(f'{encode(c):02x}' for c in linear(hexcode)[:3])
+
+
+def build_mesh(group, profiles, book):
     # Parts stay as separate mesh islands. Each piece of furniture is one selectable object.
     verts,faces,indices,shading=[],[],[],[]
     mats=[]
     for p in group['parts']:
-        mat=surface(p['mat'],p['color'])
-        if mat not in mats:
-            mats.append(mat)
-        mi=mats.index(mat)
+        slot=(surface(p['mat'],p['color']),p.get('zone'),p.get('tone',1))
+        if slot not in mats:
+            mats.append(slot)
+        mi=mats.index(slot)
         bm=bmesh.new()
         kind=p['type']
         dims=metres(p['size'])
@@ -234,22 +242,36 @@ def build_mesh(group, profiles):
         bm.free()
     me=bpy.data.meshes.new(group['id'])
     me.from_pydata(verts,[],faces)
-    for m in mats:
+    zones = {}
+    for index,(m,zone,tone) in enumerate(mats):
         me.materials.append(m)
+        if not zone:
+            continue
+        zones[index] = zone
+        # ID pointers survive renaming, saving, and reopening the file.
+        prefix = f'home_finish_{index}_'
+        me[prefix] = m
+        for key,option in book['zones'][zone]['choices'].items():
+            me[prefix+key] = surface(option['mat'], swatch_color(option['color'],tone))
+    if zones:
+        me['home_zones'] = json.dumps(zones)
     me.polygons.foreach_set('material_index',indices)
     me.polygons.foreach_set('use_smooth',shading)
     me.update()
     return me
 
 
-def mesh_group(group, col, profiles):
-    me=build_mesh(group,profiles)
+def mesh_group(group, col, profiles, book):
+    me=build_mesh(group,profiles,book)
     o=bpy.data.objects.new(group['id']+'  '+group['name'],me)
     col.objects.link(o)
     if group.get('bedParts'):
         # Keep both mesh data-blocks on one object, including across save/reopen.
         o['home_folded']=me
-        o['home_unfolded']=build_mesh({'id':group['id']+' · 展开','parts':group['bedParts']},profiles)
+        o['home_unfolded']=build_mesh({'id':group['id']+' · 展开','parts':group['bedParts']},profiles,book)
+    if group.get('plankParts'):
+        o['home_tiles']=me
+        o['home_planks']=build_mesh({'id':group['id']+' · 木地板','parts':group['plankParts']},profiles,book)
     o.location=metres(group['pos'])
     o.rotation_euler.z=radians(group['yaw'])
     o['home_id']=group['id']
@@ -462,9 +484,11 @@ def main():
     s['home_checks']=json.dumps(data.get('checks',[]),ensure_ascii=False)
     s['home_previous']=json.dumps(data.get('previous',[]))
     s['home_details']=len(data['views'])>=7
+    if data.get('finishBook'):
+        s['home_finish_book']=json.dumps(data['finishBook'],ensure_ascii=False)
     for group in data['groups']:
         col={'ceiling':roof,'furniture':items,'prop':props,'joint':joints}.get(group['kind'],arch)
-        obj=objects[group['id']]=mesh_group(group,col,data.get('profiles',{}))
+        obj=objects[group['id']]=mesh_group(group,col,data.get('profiles',{}),data.get('finishBook'))
         if group['kind']=='study':
             obj['home_study']=group['role']
             obj.hide_render=obj.hide_viewport=True
@@ -497,7 +521,7 @@ def main():
     note=bpy.data.texts.new("起步说明.txt")
     note.write("俯视图中点选整件家具，G 移动，R 旋转。Z 高度默认锁定。另存副本试摆。\n"
                "顶面仅在视图中隐藏，渲染时自动显示。F12 从活动相机渲染。\n"
-               "请安装 v0.7 的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
+               "请安装配套的 home_panel.py 以接收本机网页保存的布局。扫描参考在 90 集合中。\n")
     bpy.ops.wm.save_as_mainfile(filepath=str(opts.output.resolve()),compress=True)
 if __name__=='__main__':
     main()

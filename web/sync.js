@@ -32,7 +32,7 @@ export function savedLayouts({loadLayout,layout,notify,saveLocal}) {
   }
   function prepare(name) {
     $('name').value=name
-    $('saveNote').textContent=state?'保存到本机。Blender 的「我的家」插件会读取这次保存的家具位置与角度。':'仅保存在当前浏览器。用本机服务打开真实场景可同步 Blender。'
+    $('saveNote').textContent=state?'保存到本机。Blender 的「我的家」插件会读取这次保存的布局和材质选择。':'仅保存在当前浏览器。用本机服务打开真实场景可同步 Blender。'
     $('saveError').hidden=true
     submit.textContent=state?'保存并同步':'保存'
     dialog.showModal()

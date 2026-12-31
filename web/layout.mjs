@@ -41,6 +41,17 @@ function refit({pos,yaw},footprint,surface) {
   return [fit(pos[0],bounds[0],bounds[1]),fit(pos[1],bounds[2],bounds[3]),surface[2]]
 }
 
+// Only canonical zone/choice IDs may travel with the layout. No shader code,
+// arbitrary material parameters or texture URLs come from an imported file.
+export function readFinishes(book,values={}){
+  if(!values||typeof values!=='object'||Array.isArray(values))throw Error('材质清单无效')
+  const zones=book?.zones??{},has=(obj,id)=>Object.prototype.hasOwnProperty.call(obj,id)
+  for(const [zone,key] of Object.entries(values)){
+    if(!has(zones,zone)||typeof key!=='string'||!has(zones[zone].choices,key))throw Error('材质选项无效')
+  }
+  return Object.fromEntries(Object.keys(zones).filter(k=>has(values,k)).map(k=>[k,values[k]]))
+}
+
 export function layoutSchema(data,key) {
   const items=data.groups.filter(g=>['furniture','prop','joint'].includes(g.kind))
   const props=items.filter(g=>g.kind!=='furniture')
@@ -51,6 +62,7 @@ export function layoutSchema(data,key) {
   const compatible=doc=>doc.version===version&&data.compatible?.includes(doc.scene)
   function read(doc,allowLegacy=false) {
     if(doc?.units!=='mm'||!Array.isArray(doc.groups))throw Error('布局格式或单位无效')
+    readFinishes(data.finishBook,doc.finishes)
     const change=allowLegacy&&revision(doc)
     let rows=doc.groups
     if(allowLegacy&&legacy(doc))rows=[...rows,...props.map(original)]

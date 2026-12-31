@@ -23,9 +23,9 @@ function geometry(p,profiles) {
   else throw Error('未知形体 '+p.type)
   if(g.index) g=g.toNonIndexed()
   // Keep physical texture scale consistent across cut tiles and different cushions.
-  if(['wood','tile','fabric','linen','plaid','satin','quilt','plaster'].includes(p.mat)){
+  if(p.zone||['wood','tile','fabric','linen','plaid','satin','quilt','plaster'].includes(p.mat)){
     const {uv,position,normal}=g.attributes
-    const period={wood:640,tile:1760,plaster:190,plaid:400,fabric:270,linen:320,quilt:52,satin:270}[p.mat]
+    const period={wood:640,tile:1760,plaster:190,plaid:400,fabric:270,linen:320,quilt:52,satin:270}[p.mat]??640
     for(let i=0;i<uv.count;i++){
       const side=Math.abs(normal.getX(i))>.65
       const top=Math.abs(normal.getZ(i))>.65
@@ -141,6 +141,53 @@ export function model(data,scene) {
   root.rotation.x=-Math.PI/2
   const materials=new Map(), groups=[], movable=[], noise=noiseMap()
   const contact=new T.MeshBasicMaterial({map:shadowMap(),color:0x382318,opacity:.23,transparent:true,depthWrite:false})
+  function standard(tag){
+    if(!materials.has(tag)){
+      const metal=tag==='metal', glass=tag==='glass'||tag==='glazing'
+      const params={vertexColors:true,roughness:metal?.38:.86,metalness:metal?.16:0}
+      if(tag==='wood'||tag==='tile')Object.assign(params,{map:grainMap(tag==='wood'),roughness:tag==='wood'?.49:.23})
+      if(['fabric','plaid','satin','linen'].includes(tag))Object.assign(params,{
+        map:tag==='plaid'?noiseMap(true):noise,bumpMap:noise,bumpScale:1.3,roughness:tag==='satin'?.42:.88})
+      if(tag==='mirror')Object.assign(params,{color:0x819698,roughness:.18,metalness:.32})
+      if(tag==='plaster')Object.assign(params,{bumpMap:noise,bumpScale:.34,roughness:.83})
+      if(tag==='quilt'){
+        const map=quiltMap()
+        Object.assign(params,{map,bumpMap:map,bumpScale:5})
+      }
+      if(tag==='keys'||tag==='lacquer')params.roughness=tag==='keys'?.34:.45
+      if(glass)Object.assign(params,{opacity:.42,transparent:true,depthWrite:false})
+      if(tag==='light')Object.assign(params,{emissive:0xffecc8,emissiveIntensity:.8})
+      materials.set(tag,new T.MeshStandardMaterial(params))
+      materials.get(tag).userData.finish=tag
+    }
+    return materials.get(tag)
+  }
+  const changes=[],variants=new Map()
+  function finish(mesh,zone,tone){
+    const original=mesh.material
+    changes.push(values=>{
+      const option=data.finishBook.zones[zone].choices[values[zone]]
+      const key=[zone,values[zone],tone].join('/')
+      if(option&&!variants.has(key)){
+        const mat=standard(option.mat).clone()
+        mat.vertexColors=false
+        mat.color.set(option.color).multiplyScalar(tone)
+        variants.set(key,mat)
+      }
+      const next=option?variants.get(key):original
+      // A collision highlight has its own material. Keep its base in sync
+      // even when this mesh is temporarily detached (the folded sofa).
+      const state=mesh.userData
+      if(state.normal){
+        state.normal=next
+        state.alert.copy(next)
+        state.alert.emissive.setHex(0xe03c1a)
+        state.alert.emissiveIntensity=.65
+        if(mesh.material===state.alert)return
+      }
+      mesh.material=next
+    })
+  }
   for(const g of data.groups) {
     const node=new T.Group()
     node.name=g.id
@@ -150,31 +197,16 @@ export function model(data,scene) {
       const meshes=[]
       const byMat=new Map()
       for(const p of source){
-        if(!byMat.has(p.mat)) byMat.set(p.mat,[])
-        byMat.get(p.mat).push(geometry(p,data.profiles))
+        const {mat:tag,zone,tone=1}=p
+        const key=JSON.stringify([tag,zone,tone])
+        if(!byMat.has(key))byMat.set(key,{tag,zone,tone,parts:[]})
+        byMat.get(key).parts.push(geometry(p,data.profiles))
         const volume=p.size.reduce((a,b)=>a*b)
         if(volume>largest){largest=volume;swatch=p.color}
       }
-      for(const [tag,parts] of byMat){
-        if(!materials.has(tag)){
-          const metal=tag==='metal', glass=tag==='glass'||tag==='glazing'
-          const params={vertexColors:true,roughness:metal?.38:.86,metalness:metal?.16:0}
-          if(tag==='wood'||tag==='tile')Object.assign(params,{map:grainMap(tag==='wood'),roughness:tag==='wood'?.49:.23})
-          if(['fabric','plaid','satin','linen'].includes(tag))Object.assign(params,{
-            map:tag==='plaid'?noiseMap(true):noise,bumpMap:noise,bumpScale:1.3,roughness:tag==='satin'?.42:.88})
-          if(tag==='mirror')Object.assign(params,{color:0x819698,roughness:.18,metalness:.32})
-          if(tag==='plaster')Object.assign(params,{bumpMap:noise,bumpScale:.34,roughness:.83})
-          if(tag==='quilt'){
-            const map=quiltMap()
-            Object.assign(params,{map,bumpMap:map,bumpScale:5})
-          }
-          if(tag==='keys'||tag==='lacquer')params.roughness=tag==='keys'?.34:.45
-          if(glass)Object.assign(params,{opacity:.42,transparent:true,depthWrite:false})
-          if(tag==='light')Object.assign(params,{emissive:0xffecc8,emissiveIntensity:.8})
-          materials.set(tag,new T.MeshStandardMaterial(params))
-          materials.get(tag).userData.finish=tag
-        }
-        const mesh=new T.Mesh(mergeGeometries(parts),materials.get(tag))
+      for(const {tag,zone,tone,parts} of byMat.values()){
+        const mesh=new T.Mesh(mergeGeometries(parts),standard(tag))
+        if(zone)finish(mesh,zone,tone)
         mesh.castShadow=!['floor','ceiling'].includes(g.kind)&&!['glass','glazing'].includes(tag)
         mesh.receiveShadow=true
         meshes.push(mesh)
@@ -185,6 +217,17 @@ export function model(data,scene) {
     node.add(...closed)
     const bounds=new T.Box3().setFromObject(node)
     const item={...g,node,swatch,bounds,parts:undefined}
+    if(g.plankParts){
+      let planks=null
+      changes.push(values=>{
+        const wood=data.finishBook.zones.floor.choices[values.floor]?.mat==='wood'
+        if(wood&&!planks)planks=buildMeshes(g.plankParts)
+        if(wood===!!closed[0].parent){
+          node.remove(...(wood?closed:planks))
+          node.add(...(wood?planks:closed))
+        }
+      })
+    }
     if(g.bedParts){
       const open=buildMeshes(g.bedParts)
       const closedBox=bounds.clone(),openBox=new T.Box3()
@@ -216,7 +259,10 @@ export function model(data,scene) {
     if(g.parent)groups.find(owner=>owner.id===g.parent).node.add(g.node)
   }
   root.updateMatrixWorld()
-  return {groups,movable,root,materials}
+  function showFinishes(values){
+    for(const change of changes)change(values)
+  }
+  return {groups,movable,root,materials,showFinishes}
 }
 
 // Cutaway views hide the shell for picking and viewing. In directional

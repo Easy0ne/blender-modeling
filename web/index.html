@@ -10,8 +10,9 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.11</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.12</span>
   <div class="spacer"></div>
+  <span id="finishContext"></span>
   <span id="connection" hidden role="status"></span>
   <label id="lights" title="照明预览，切换不会改动布局"><i data-lucide="lightbulb"></i><select id="illumination" aria-label="照明预览"></select></label>
   <label class="roamOnly eyeLabel">眼高
@@ -93,6 +94,7 @@
     </div>
     <span id="blocked" role="status" hidden>当前方向有遮挡</span>
     <div class="tools tray">
+      <button id="decorate" hidden title="同机位试换材质"><i data-lucide="palette"></i>试装修</button>
       <button id="walls" title="墙体模式"><i data-lucide="panels-top-left"></i><span></span></button>
       <button id="ceiling" title="显示或隐藏天花板"><i data-lucide="panel-top"></i>顶面</button>
       <button id="bed" hidden aria-pressed="false" title="预览沙发床的占地，再点关闭"><i data-lucide="bed-double"></i>沙发床</button>
@@ -175,6 +177,27 @@
     <div class="bottom"><button id="reset"><i data-lucide="history"></i>恢复原始布局</button></div>
   </aside>
 </main>
+<dialog id="studio" aria-labelledby="designTitle">
+  <div class="designHead">
+    <h2 id="designTitle">试装修</h2>
+    <button id="leaveStudio" aria-label="取消材质预览"><i data-lucide="x"></i></button>
+  </div>
+  <div class="finishModes" aria-label="同机位材质对比">
+    <button id="finishBase">看原貌</button><button id="finishTrial">看试装</button>
+  </div>
+  <div class="finishBody">
+    <div class="finishTitle">整套搭配</div>
+    <div id="styles"></div>
+    <div class="finishTitle">分区选材</div>
+    <div id="zoneTabs"></div>
+    <div id="finishZones"></div>
+    <p id="finishHint"></p>
+  </div>
+  <div class="finishFoot">
+    <p id="finishInfo" role="status"></p>
+    <div><button id="finishReset">还原材质</button><button id="applyFinish" class="solid">应用到试摆</button></div>
+  </div>
+</dialog>
 <dialog id="arrangeDialog" class="layoutTool" aria-labelledby="arrangeTitle">
   <form method="dialog"><button aria-label="关闭组合摆放"><i data-lucide="x"></i></button></form>
   <div class="eyebrow">俯视　/　毫米</div>

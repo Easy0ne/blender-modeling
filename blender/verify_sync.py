@@ -20,6 +20,7 @@ panel.poll_shared()
 assert scene["home_revision"] == doc["revision"], panel._message
 received = panel.snapshot(scene)
 assert received != original
+assert received.get('finishes') == doc.get('finishes')
 for row in received["groups"]:
     saved = next(g for g in doc["groups"] if g["id"] == row["id"])
     if 'open' in row:

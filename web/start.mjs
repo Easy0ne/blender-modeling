@@ -1,4 +1,4 @@
-import {layoutSchema} from './layout.mjs'
+import {layoutSchema,readFinishes} from './layout.mjs'
 // The release bundle runs this file next to home.html with stock Node.js.
 import { createServer } from 'node:http'
 import { readFile, mkdir, rename, writeFile, unlink } from 'node:fs/promises'
@@ -15,7 +15,9 @@ export function layoutServer(html, root=path.join(homedir(),'.blender-modeling')
   const schema=layoutSchema(data,key)
   function validate(doc) {
     if(typeof doc.name!=='string'||!doc.name.trim()||doc.name.length>36)throw Error('无效方案')
-    return {version:schema.version,units:'mm',scene:key,name:doc.name.trim(),groups:schema.read(doc)}
+    const finishes=readFinishes(data.finishBook,doc.finishes)
+    return {version:schema.version,units:'mm',scene:key,name:doc.name.trim(),groups:schema.read(doc),
+      ...(Object.keys(finishes).length?{finishes}:{})}
   }
   const dir=path.join(root,key)
   const file=path.join(dir,'latest.json')

@@ -55,6 +55,33 @@ if spec:
 
 panel.register()
 base = panel.snapshot(scene)
+if data.get('finishBook'):
+    book = data['finishBook']
+    assert json.loads(scene['home_finish_book']) == book
+    for key, preset in book['presets'].items():
+        assert bpy.ops.home.finish(key=key) == {'FINISHED'}
+        saved = panel.snapshot(scene)
+        assert saved == {**base, 'finishes':preset['finishes']}
+        assert not panel.unchanged(scene, saved)
+        for obj in objs.values():
+            if obj.get('home_tiles'):
+                wood = book['zones']['floor']['choices'][preset['finishes']['floor']]['mat']=='wood'
+                assert obj.data == obj['home_planks' if wood else 'home_tiles']
+            for mesh in {obj.data, obj.get('home_folded'), obj.get('home_unfolded')} - {None}:
+                for slot,zone in json.loads(mesh.get('home_zones','{}')).items():
+                    assert mesh.materials[int(slot)] == mesh['home_finish_'+slot+'_'+preset['finishes'].get(zone,'')]
+        assert bpy.ops.home.finish(key='original') == {'FINISHED'}
+        assert panel.snapshot(scene) == base
+        assert bpy.ops.home.finish(key='previous') == {'FINISHED'}
+        assert panel.snapshot(scene) == saved
+        for invalid in (None, [], {'bad':'option'}, {'floor':'unknown'}):
+            try:
+                panel.load_layout(scene,{**base,'finishes':invalid})
+                raise AssertionError('accepted unknown finish')
+            except ValueError:
+                assert panel.snapshot(scene) == saved
+        panel.load_layout(scene,base)
+    print('PASS finish presets, material slots, rollback, original and previous')
 for group in data['groups']:
     if group.get('bedParts'):
         obj = objs[group['id']]

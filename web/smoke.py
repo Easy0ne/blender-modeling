@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v11/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v12/home.html')
 errors, requests = [], []
 
 
@@ -97,6 +97,16 @@ with sync_playwright() as runner:
         assert tab.locator('#diagram svg circle').count() == 2
         tab.keyboard.press('Escape')
     assert tab.is_disabled('#undo')
+    if data.get('finishBook'):
+        tab.click('#decorate')
+        tab.locator('#styles button').first.click()
+        tab.click('#finishBase')
+        assert tab.is_disabled('#applyFinish')
+        tab.click('#finishTrial')
+        tab.click('#applyFinish')
+        assert tab.locator('#decorate.active').count() == 1
+        tab.click('#undo')
+        assert tab.is_disabled('#undo') and tab.locator('#decorate.active').count() == 0
     tab.locator('[data-view=plan]').click()
     if data.get('demo') and data.get('axes'):
         tab.locator('#list button:visible').nth(1).click()

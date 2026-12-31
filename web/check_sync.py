@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 
 web = Path(__file__).resolve().parent
-pack = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else web.parent/'private/v11'
+pack = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else web.parent/'private/v12'
 blender = web.parent/'blender'
 
 
@@ -42,6 +42,13 @@ def test_save(url, home):
             tab.click('[data-kind=joint]')
             tab.locator('#list button:visible').first.click()
             tab.click('[data-open=".5"]')
+        preset = None
+        if tab.is_visible('#decorate'):
+            book = json.loads(tab.locator('#data').text_content())['finishBook']
+            preset = next(iter(book['presets'].values()))['finishes']
+            tab.click('#decorate')
+            tab.locator('#styles button').first.click()
+            tab.click('#applyFinish')
         tab.click('#save')
         tab.fill('#name', 'test')
         assert not list(home.rglob('latest.json'))
@@ -51,6 +58,7 @@ def test_save(url, home):
         original = file.read_bytes()
         doc = json.loads(original)
         assert doc['name'] == 'test' and doc['groups'][0]['pos'][0] == value
+        assert doc.get('finishes') == preset
         by_id = {g['id']: g for g in doc['groups']}
         if linked is not None:
             assert by_id[props[linked]['id']]['parent'] is None
@@ -59,6 +67,8 @@ def test_save(url, home):
         tab.click('#undo')
         assert file.read_bytes() == original
         tab.reload()
+        if preset:
+            assert tab.locator('#decorate.active').count() == 1
         if linked is not None:
             tab.click('[data-kind=prop]')
             tab.locator('#list button:visible').nth(linked).click()
