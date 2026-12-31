@@ -245,14 +245,15 @@ body:not(.roaming) .roamOnly,.comparing [data-view="roam"],
 .roaming header>:is(#connection,#survey,#undo,#redo,#plans,#save),.roaming aside,
 .roaming :is(.tools,.zoom,#check){display:none}
 .views button{padding:0 10px}
-.eyeLabel,#sunAdjust{display:flex;align-items:center;font-size:12px;color:var(--accent);gap:5px}
+.eyeLabel,#sunAdjust,#softAdjust{display:flex;align-items:center;font-size:12px;color:var(--accent);gap:5px}
 .eyeLabel{margin:0 12px}
 .eyeLabel select{background:white;color:inherit;font:inherit;padding:7px 3px;border:1px solid var(--rule);border-radius:7px}
-#sunAdjust{pointer-events:auto;background:#fffffff2;border:1px solid #12291e12;border-radius:10px;padding:0 5px 0 11px;box-shadow:0 2px 8px #3a33240c}
+#sunAdjust,#softAdjust{pointer-events:auto;background:#fffffff2;border:1px solid #12291e12;border-radius:10px;padding:0 5px 0 11px;box-shadow:0 2px 8px #3a33240c}
 #sunReset{padding:0;min-width:27px;min-height:30px}
 #sunReset svg{width:14px}
 #sunAngle{min-width:24px;font-weight:600}
-#altitude{width:94px;accent-color:var(--accent);cursor:pointer}
+#softAmount{min-width:38px;font-weight:600}
+#altitude,#diffusion{width:94px;accent-color:var(--accent);cursor:pointer}
 #viewInfo{width:max-content;max-width:calc(100% - 175px)}
 #stage:has([data-view="plan"].active) #viewInfo{max-width:232px}
 #stage:has(#passage:not([hidden])) #viewInfo{display:none}

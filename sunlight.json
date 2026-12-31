@@ -1,5 +1,7 @@
 {
   "altitude": 32,
+  "clearAngle": 0.64,
+  "softAngle": 12,
   "positions": {"sunLeft": -45, "sunFront": 0, "sunRight": 45},
   "directions": ["正北", "东北", "正东", "东南", "正南", "西南", "正西", "西北"],
   "color": "#fff0d1",

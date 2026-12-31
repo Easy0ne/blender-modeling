@@ -6,7 +6,7 @@ import {positioning} from './positioning.js'
 import {measurements} from './measurements.js'
 import baseLights from '../lighting.json'
 import sunlight from '../sunlight.json'
-import {directions,lightModes} from './sun.js'
+import {directions,lightModes,diffuseSun} from './sun.js'
 import {details,rowFor} from './details.js'
 import {layoutSchema,original,readFinishes} from './layout.mjs'
 import {passage} from './passage.js'
@@ -30,19 +30,19 @@ const context=canvas.getContext('webgl2',{alpha:true,antialias:true})
 if(!context){$('unsupported').hidden=false;throw Error('WebGL 2 unavailable')}
 const renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:true})
 renderer.shadowMap.enabled=true
-renderer.shadowMap.type=T.PCFSoftShadowMap
+renderer.shadowMap.type=T.PCFShadowMap
 stage.append(canvas)
 const {groups,movable,root,materials,showFinishes}=model(data,scene)
 const presets=lightModes(baseLights,sunlight,room.orientation)
 const {relight,resolution}=lighting(scene,data,materials)
 const backdrop=skyDome(scene)
-const altitude=$('altitude')
+const altitude=$('altitude'),diffusion=$('diffusion')
 altitude.value=sunlight.altitude
 for(const [key,preset] of Object.entries(presets))$('illumination').add(new Option(preset.name,key))
 function updateLights(){
   const key=$('illumination').value
   const preset=presets[key]
-  relight(preset.sun?{...preset,sun:{...preset.sun,altitude:altitude.valueAsNumber}}:preset)
+  relight(diffuseSun(preset,presets.day,diffusion.valueAsNumber,altitude.valueAsNumber))
   renderer.shadowMap.needsUpdate=true
   stage.dataset.light=key
   updateLightInfo()
@@ -51,7 +51,9 @@ function updateLights(){
 $('illumination').onchange=ev=>{updateLights();ev.target.blur()}
 altitude.oninput=updateLights
 altitude.onchange=()=>altitude.blur()
-$('sunReset').onclick=()=>{altitude.value=sunlight.altitude;updateLights()}
+diffusion.oninput=updateLights
+diffusion.onchange=()=>diffusion.blur()
+$('sunReset').onclick=()=>{altitude.value=sunlight.altitude;diffusion.value=0;updateLights()}
 relight(presets.evening)
 measurements(data,$('data').dataset.key)
 let camera,controls,mode,wallMode,showTop,selected,gesture,ruler=false
@@ -115,13 +117,15 @@ viewpoint.onchange=()=>initView('inside')
 function updateLightInfo(){
   const beam=presets[$('illumination').value].sun
   const info=$('sunInfo')
-  $('sunAdjust').hidden=!beam
+  $('sunAdjust').hidden=$('softAdjust').hidden=!beam
+  $('softAmount').textContent=diffusion.value+'%'
   $('sunAngle').textContent=altitude.value+'°'
   info.hidden=!beam&&!(mode==='plan'&&room.orientation)
   if(info.hidden)return
   const {windowAzimuth,northYaw}=room.orientation
   const label='窗朝'+directions(sunlight,windowAzimuth)
   info.textContent=beam?label+' · 光源 '+beam.azimuth+'° · 示意':label+' · '+windowAzimuth+'°'
+  if(beam&&diffusion.valueAsNumber===100)info.textContent=label+' · 仅漫射'
   if(mode==='plan'){
     const arrow=document.createElement('b')
     arrow.textContent='↑'

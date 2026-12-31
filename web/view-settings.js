@@ -7,9 +7,9 @@ export function viewSettings({scene,renderer,groups,data,draw,resize,changeFov,r
   const quality=$('quality'),height=$('seatHeight'),lens=$('fov')
   const study=$('balcony'),depth=$('depth'),base=data.balcony?.depth
   const qualityHints={
-    fast:'降低绘制分辨率，关闭接触阴影和地面反射。',
+    fast:'降低分辨率，保留家具落地阴影，关闭额外渲染。',
     normal:'停下后补充接触阴影，适合日常试摆。',
-    fine:'提高分辨率上限，室内静止时计算镜面或地砖反射。'
+    fine:'室内静止后补充一层倒影，依次优先穿衣镜、玻璃和地砖。'
   }
   let polish
   function show(open){
@@ -31,6 +31,7 @@ export function viewSettings({scene,renderer,groups,data,draw,resize,changeFov,r
     }
   },true)
   function updateQuality(){
+    renderer.domElement.dataset.reflection='none'
     resolution(quality.value==='fast'?1024:2048)
     renderer.shadowMap.needsUpdate=true
     $('qualityHint').textContent=qualityHints[quality.value]
@@ -90,7 +91,7 @@ export function viewSettings({scene,renderer,groups,data,draw,resize,changeFov,r
     if(quality.value==='fast')return
     if(quality.value==='fine'&&inside){
       polish??=floorPolish(scene,groups,renderer)
-      polish(camera)
+      renderer.domElement.dataset.reflection=polish(camera)||'none'
     }
     // The shadow map from the preceding frame is still valid for this camera.
     const auto=renderer.shadowMap.autoUpdate

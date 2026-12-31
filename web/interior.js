@@ -1,3 +1,4 @@
+import {windowReflection} from './glazing.js'
 import * as T from 'three'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 
@@ -35,16 +36,38 @@ export function displayScale(quality,width,height,deviceScale){
 // One clipped low-resolution reflection, only in the settled interior pass.
 // The floor's actual tile faces mask the overlay, including cut tiles and grout.
 export function floorPolish(scene,groups,renderer){
+  if(!renderer.extensions.has('EXT_color_buffer_float'))return ()=>{}
+  const windowPass=windowReflection(scene,groups)
   const floor=groups.find(g=>g.kind==='floor')
-  const tiles=floor?.node.children.find(mesh=>mesh.material.userData.finish==='tile')
-  if(!tiles||!renderer.extensions.has('EXT_color_buffer_float'))return ()=>{}
+  const owner=groups.find(g=>g.mirror)
+  const nearMirror=owner?mirrorPass(owner):null
+  let layer,tiles
+  // A plank preview detaches the tiles, even before the first fine frame.
+  // Initialise their reflector on demand without gating mirrors or windows.
+  return camera=>{
+    if(layer)layer.visible=false
+    windowPass?.(false)
+    if(nearMirror?.(camera))return 'mirror'
+    if(!camera)return
+    if(windowPass?.(camera))return 'window'
+    if(!tiles){
+      tiles=floor?.node.children.find(m=>m.material?.userData.finish==='tile')
+      if(tiles)layer=tileReflection(scene,tiles)
+    }
+    if(!layer||!tiles.parent||!tiles.visible||!floor.node.visible)return 'none'
+    layer.visible=true
+    return 'tile'
+  }
+}
+
+function tileReflection(scene,tiles){
   const {position,normal}=tiles.geometry.attributes
   const coords=[]
   for(let i=0;i<position.count;i+=3){
     if([i,i+1,i+2].some(k=>normal.getZ(k)<.999||Math.abs(position.getZ(k))>.01))continue
     for(let k=i;k<i+3;k++)coords.push(position.getX(k),position.getY(k),0)
   }
-  if(!coords.length)return ()=>{}
+  if(!coords.length)return null
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(coords,3))
   const shader={
@@ -85,11 +108,10 @@ export function floorPolish(scene,groups,renderer){
   layer.material.polygonOffsetFactor=-1
   layer.material.polygonOffsetUnits=-1
   scene.add(layer)
+  return layer
+}
 
-  // A second reflector must never render the first one's reflection.
-  // Prefer the dressing mirror when the framed face is in view.
-  const owner=groups.find(g=>g.mirror)
-  if(!owner)return on=>{layer.visible=!!on&&!!tiles.parent}
+function mirrorPass(owner){
   const {bottom,top,radius,front}=owner.mirror
   const shape=new T.Shape()
   shape.moveTo(-radius,bottom)
@@ -107,12 +129,12 @@ export function floorPolish(scene,groups,renderer){
   owner.node.add(mirror)
   const frustum=new T.Frustum()
   return camera=>{
-    mirror.visible=layer.visible=false
+    mirror.visible=false
     if(!camera)return
     mirror.updateWorldMatrix(true,false)
     frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     const eye=owner.node.worldToLocal(camera.position.clone())
     mirror.visible=eye.y<front&&eye.length()<4000&&frustum.intersectsObject(mirror)
-    layer.visible=!mirror.visible&&!!tiles.parent
+    return mirror.visible
   }
 }

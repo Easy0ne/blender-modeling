@@ -20,3 +20,16 @@ export function sunDirection({yaw,altitude}){
   const az=yaw*Math.PI/180,alt=altitude*Math.PI/180
   return [Math.sin(az)*Math.cos(alt), Math.sin(alt), -Math.cos(az)*Math.cos(alt)]
 }
+
+// An illustrative blend, not cloud cover or a measured illuminance. Keep
+// azimuth and altitude fixed as the directional component fades out.
+export function diffuseSun(preset,day,amount,altitude){
+  if(!preset.sun)return preset
+  const t=Math.min(1,Math.max(0,amount/100))
+  const mix=(a,b)=>a+(b-a)*t
+  return {...preset,soft:t,
+    sun:{...preset.sun,altitude,energy:preset.sun.energy*(1-t)},
+    watts:{...preset.watts,window:mix(preset.watts.window,day.watts.window)},
+    web:{...preset.web,key:preset.web.key*(1-t),ambient:mix(preset.web.ambient,day.web.ambient),
+      window:mix(preset.web.window,day.web.window)}}
+}

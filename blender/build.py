@@ -96,21 +96,26 @@ def surface(tag, color):
         bs.inputs['Transmission Weight'].default_value=.68
         bs.inputs['IOR'].default_value=1.46
     if tag=='glazing':
-        # Approximate a clear pane for direct illumination. Retain reflection
-        # and refraction on camera rays. Only explicit exterior panes opt in.
-        kind=nodes.new('ShaderNodeLightPath')
+        # Two faces of a thin pane. Fresnel reflection naturally strengthens
+        # off axis, with the room visible against a darker evening sky.
+        path=nodes.new('ShaderNodeLightPath')
         clear=nodes.new('ShaderNodeBsdfTransparent')
-        clear.inputs[0].default_value=(.9,.9,.9,1)
+        clear.inputs['Color'].default_value=(.962,.984,.987,1)
+        fresnel=nodes.new('ShaderNodeFresnel')
+        fresnel.inputs['IOR'].default_value=1.49
+        weight=nodes.new('ShaderNodeMath')
+        weight.operation='SUBTRACT'
+        link(fresnel.outputs[0],weight.inputs[0])
+        link(path.outputs['Is Shadow Ray'],weight.inputs[1])
+        weight.use_clamp=True
+        shine=nodes.new('ShaderNodeBsdfAnisotropic')
+        shine.inputs['Roughness'].default_value=.055
         mix=nodes.new('ShaderNodeMixShader')
-        # Clear glazing with a small reflected component. Shadow rays still pass.
-        strength=nodes.new('ShaderNodeMath')
-        strength.operation='MAXIMUM'
-        strength.inputs[1].default_value=.73
-        link(kind.outputs['Is Shadow Ray'],strength.inputs[0])
-        link(strength.outputs[0],mix.inputs[0])
-        link(bs.outputs[0],mix.inputs[1])
-        link(clear.outputs[0],mix.inputs[2])
+        link(weight.outputs[0],mix.inputs[0])
+        link(clear.outputs[0],mix.inputs[1])
+        link(shine.outputs[0],mix.inputs[2])
         link(mix.outputs[0],nodes.get('Material Output').inputs['Surface'])
+        nodes.remove(bs)
     if tag in ('linen','plaid','satin','fabric','wood','tile'):
         cloth=tag not in ('wood','tile')
         bs.inputs['Roughness'].default_value={'satin':.39,'wood':.42,'tile':.18}.get(tag,.81)
@@ -155,36 +160,88 @@ def surface(tag, color):
             bump.inputs['Distance'].default_value=.0007
             link(noise.outputs['Fac'],bump.inputs['Height'])
             link(bump.outputs[0],bs.inputs['Normal'])
+        if tag=='wood':
+            # Project onto two axes so both tops and upright fronts have
+            # growth bands. The long grain follows local Y on floor boards.
+            wave=nodes.new('ShaderNodeTexWave')
+            wave.location=(-850,-420)
+            wave.bands_direction='DIAGONAL'
+            wave.inputs['Scale'].default_value=4.1
+            wave.inputs['Distortion'].default_value=8
+            wave.inputs['Detail'].default_value=4
+            wave.inputs['Detail Scale'].default_value=1.8
+            link(mapping.outputs[0],wave.inputs['Vector'])
+            pores=nodes.new('ShaderNodeMixRGB')
+            pores.location=(-550,-435)
+            pores.blend_type='MULTIPLY'
+            pores.inputs[0].default_value=.32
+            link(noise.outputs['Fac'],pores.inputs[1])
+            link(wave.outputs['Fac'],pores.inputs[2])
+            link(pores.outputs[0],bump.inputs['Height'])
+            bump.inputs['Distance'].default_value=.00038
+            tint=nodes.new('ShaderNodeMixRGB')
+            tint.blend_type='MULTIPLY'
+            tint.inputs[0].default_value=.14
+            link(ramp.outputs[0],tint.inputs[1])
+            link(wave.outputs['Fac'],tint.inputs[2])
+            link(tint.outputs[0],bs.inputs['Base Color'])
+            polish=nodes.new('ShaderNodeMapRange')
+            polish.inputs['To Min'].default_value=.56
+            polish.inputs['To Max'].default_value=.29
+            link(pores.outputs[0],polish.inputs[0])
+            link(polish.outputs[0],bs.inputs['Roughness'])
+            bs.inputs['Coat Weight'].default_value=.13
+            bs.inputs['Coat Roughness'].default_value=.38
         if cloth:
-            # Layer a diagonal weave over noise in object space. Only the shading changes.
-            weave=nodes.new('ShaderNodeTexWave')
-            weave.location=(-840,-360)
-            weave.bands_direction='DIAGONAL'
-            weave.inputs['Scale'].default_value=68 if tag=='linen' else 127
-            weave.inputs['Distortion'].default_value=2
-            weave.inputs['Detail'].default_value=2
-            link(tc.outputs['Object'],weave.inputs['Vector'])
-            height=nodes.new('ShaderNodeMath')
-            height.operation='MULTIPLY'
-            height.location=(-540,-310)
-            link(weave.outputs['Fac'],height.inputs[0])
-            link(noise.outputs['Fac'],height.inputs[1])
-            link(height.outputs[0],bump.inputs['Height'])
-            bump.inputs['Distance'].default_value=.00036
-            bs.inputs['Sheen Weight'].default_value=.36 if tag=='satin' else .11
-            if tag in ('plaid','linen'):
-                # Alternate vertical and horizontal yarn tones for upholstery.
+            # Two crossing yarn directions, with slower variations in nap.
+            warp=nodes.new('ShaderNodeMath')
+            warp.operation='MULTIPLY'
+            for i,direction in enumerate(('X','DIAGONAL')):
+                weave=nodes.new('ShaderNodeTexWave')
+                weave.location=(-860,-370-i*310)
+                weave.bands_direction=direction
+                weave.inputs['Scale'].default_value=(84 if tag=='linen' else 126)*(1+.12*i)
+                weave.inputs['Distortion'].default_value=1.8
+                weave.inputs['Detail'].default_value=2
+                link(tc.outputs['Object'],weave.inputs['Vector'])
+                link(weave.outputs['Fac'],warp.inputs[i])
+            link(warp.outputs[0],bump.inputs['Height'])
+            bump.inputs['Strength'].default_value=.27
+            bump.inputs['Distance'].default_value=.00032
+            bs.inputs['Sheen Weight'].default_value=.34 if tag=='satin' else .19
+            bs.inputs['Sheen Roughness'].default_value=.56
+            nap=nodes.new('ShaderNodeTexNoise')
+            nap.inputs['Scale'].default_value=12
+            nap.inputs['Detail'].default_value=4
+            link(tc.outputs['Object'],nap.inputs['Vector'])
+            mix=nodes.new('ShaderNodeMixRGB')
+            mix.blend_type='MULTIPLY'
+            mix.inputs[0].default_value=.21
+            link(ramp.outputs[0],mix.inputs[1])
+            link(nap.outputs['Fac'],mix.inputs[2])
+            link(mix.outputs[0],bs.inputs['Base Color'])
+            if tag=='plaid':
                 pattern=nodes.new('ShaderNodeTexChecker')
-                pattern.location=(-580,-640)
-                pattern.inputs['Scale'].default_value=11 if tag=='plaid' else 146
+                pattern.inputs['Scale'].default_value=11
                 link(tc.outputs['Object'],pattern.inputs['Vector'])
-                mix=nodes.new('ShaderNodeMixRGB')
-                mix.location=(-165,90)
-                mix.blend_type='MULTIPLY'
-                mix.inputs[0].default_value=.56 if tag=='plaid' else .17
-                link(ramp.outputs[0],mix.inputs[1])
-                link(pattern.outputs[0],mix.inputs[2])
-                link(mix.outputs[0],bs.inputs['Base Color'])
+                checks=nodes.new('ShaderNodeMixRGB')
+                checks.blend_type='MULTIPLY'
+                checks.inputs[0].default_value=.56
+                link(mix.outputs[0],checks.inputs[1])
+                link(pattern.outputs[0],checks.inputs[2])
+                link(checks.outputs[0],bs.inputs['Base Color'])
+        if tag in ('tile','wood'):
+            # Very short-range diffuse occlusion for leg/floor contacts.
+            # Use the actual meshes, including the moved furniture and bed.
+            contact=nodes.new('ShaderNodeAmbientOcclusion')
+            contact.inputs['Distance'].default_value=.075
+            contact.samples=4
+            shade=nodes.new('ShaderNodeMixRGB')
+            shade.blend_type='MULTIPLY'
+            shade.inputs[0].default_value=.31
+            link(bs.inputs['Base Color'].links[0].from_socket,shade.inputs[1])
+            link(contact.outputs['AO'],shade.inputs[2])
+            link(shade.outputs[0],bs.inputs['Base Color'])
     return mat
 
 def collection(name):
@@ -348,6 +405,9 @@ def setup_lighting(scene,data,col,objects):
         lamp.energy=power
         lamp.shape='SQUARE' if key in ('main','window') else 'DISK'
         lamp.size=size
+        if key=='window':
+            lamp.shape='RECTANGLE'
+            lamp.size_y=size*.87
         lamp.color=color
         obj=bpy.data.objects.new(label,lamp)
         col.objects.link(obj)
@@ -366,7 +426,8 @@ def setup_lighting(scene,data,col,objects):
                                        altitude=config['altitude'], color=config['color'], energy=config['energy']))
         lamp=bpy.data.lights.new('太阳 · 方位示意','SUN')
         lamp.energy=0
-        lamp.angle=radians(1.5)
+        lamp.angle=radians(config['clearAngle'])
+        scene['home_sun_angles']=[config['clearAngle'],config['softAngle']]
         lamp['home_sun']=True
         sun=bpy.data.objects.new(lamp.name,lamp)
         col.objects.link(sun)
@@ -463,7 +524,8 @@ def main():
     s.render.engine='CYCLES'
     s.cycles.samples=32
     s.cycles.use_denoising=False
-    s.cycles.max_bounces=6
+    s.cycles.max_bounces=8
+    s.cycles.transparent_max_bounces=12
     s.cycles.sample_clamp_indirect=3
     s.view_settings.exposure=-.62
     s.render.resolution_x=1440

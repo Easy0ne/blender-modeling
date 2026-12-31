@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 12, 0),
+    "version": (0, 13, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -480,8 +480,17 @@ def update_altitude(scene, context):
                 aim_sun(obj, sun, scene.home_altitude)
 
 
+def update_diffusion(scene, context):
+    key = scene.get('home_light')
+    if key and 'home_sun_angles' in scene:
+        set_lighting(scene, key)
+
+
 def set_lighting(scene, key):
-    preset = json.loads(scene["home_light_presets"])[key]
+    modes = json.loads(scene["home_light_presets"])
+    preset = modes[key]
+    angles = scene.get('home_sun_angles')
+    soft = scene.get('home_diffusion', 0)/100 if angles and preset.get('sun') else 0
     def rgb(color):
         raw = bytes.fromhex(color[1:])
         return tuple(((v/255+.055)/1.055)**2.4 if v > 10 else v/255/12.92 for v in raw)
@@ -490,7 +499,9 @@ def set_lighting(scene, key):
             continue
         if obj.data.get('home_sun'):
             sun = preset.get('sun')
-            obj.data.energy = sun['energy'] if sun else 0
+            obj.data.energy = sun['energy']*(1-soft) if sun else 0
+            if angles:
+                obj.data.angle = radians(angles[0]+soft*(angles[1]-angles[0]))
             if sun:
                 aim_sun(obj, sun, scene.get('home_altitude', sun['altitude']))
                 obj.data.color = rgb(sun['color'])
@@ -501,7 +512,10 @@ def set_lighting(scene, key):
         if source == 'window':
             # In Cycles the daylight softbox must not appear in window glass.
             obj.visible_glossy = obj.visible_transmission = bool(preset['emission'])
-        obj.data.energy = preset['watts'][source]
+        watts = preset['watts'][source]
+        if soft and source == 'window':
+            watts += soft*(modes['day']['watts'][source]-watts)
+        obj.data.energy = watts
         obj.data.color = rgb(preset['sky' if source == 'window' else 'lamp'])
     background = scene.world.node_tree.nodes.get('Background')
     if background:
@@ -851,6 +865,8 @@ class HOME_PT_layout(bpy.types.Panel):
             if sun:
                 layout.label(text=f"光源方位 {sun['azimuth']:g}° · 示意")
                 layout.prop(scene, 'home_altitude', text="高度角 (°)", slider=True)
+                if 'home_sun_angles' in scene:
+                    layout.prop(scene, 'home_diffusion', text="柔光比例 (%)", slider=True)
             if scene.get('home_window_azimuth') is not None:
                 extra = sorted((o for o in scene.objects if o.type == 'CAMERA'
                                 and o.name[2:5] == ' · ' and o.name[:2].isdigit() and int(o.name[:2]) >= 8),
@@ -932,6 +948,7 @@ def register():
     bpy.types.Scene.home_eye_cm = bpy.props.IntProperty(default=113, min=80, max=155, update=update_eye)
     bpy.types.Scene.home_balcony = bpy.props.BoolProperty(default=False, update=update_study)
     bpy.types.Scene.home_depth_cm = bpy.props.IntProperty(default=120, min=60, max=240, update=update_study)
+    bpy.types.Scene.home_diffusion = bpy.props.IntProperty(default=0, min=0, max=100, update=update_diffusion)
     bpy.types.Scene.home_altitude = bpy.props.IntProperty(default=32, min=10, max=70, update=update_altitude)
     bpy.types.Scene.home_show_checks = bpy.props.BoolProperty(default=False)
     for cls in classes:
@@ -947,6 +964,7 @@ def unregister():
     del bpy.types.Scene.home_eye_cm
     del bpy.types.Scene.home_balcony
     del bpy.types.Scene.home_depth_cm
+    del bpy.types.Scene.home_diffusion
     del bpy.types.Scene.home_altitude
     del bpy.types.Scene.home_show_checks
     if bpy.app.timers.is_registered(poll_shared):

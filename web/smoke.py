@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v12/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v13/home.html')
 errors, requests = [], []
 
 
@@ -66,7 +66,12 @@ with sync_playwright() as runner:
         original_angle=tab.input_value('#altitude')
         tab.locator('#altitude').fill('19')
         assert tab.inner_text('#sunAngle') == '19°'
+        tab.fill('#diffusion','65')
+        assert tab.inner_text('#softAmount') == '65%'
+        tab.fill('#diffusion','100')
+        assert '仅漫射' in tab.inner_text('#sunInfo')
         tab.click('#sunReset')
+        assert tab.input_value('#diffusion') == '0'
         assert tab.input_value('#altitude') == original_angle
         tab.click('[data-view=overview]')
     for preset in ('day','warm','evening'):

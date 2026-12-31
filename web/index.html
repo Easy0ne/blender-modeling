@@ -10,7 +10,7 @@
 <body>
 <header>
   <svg class="mark" viewBox="0 0 36 36" fill="none"><path fill="#075b52" d="M2 10 18 1l16 9-16 9z"/><path fill="#139685" d="m2 14 14 8v13L2 27z"/><path fill="#cf9149" d="m20 22 14-8v13l-14 8z"/></svg>
-  <h1>我的家</h1><span class="studio">布局工作台 · 0.12</span>
+  <h1>我的家</h1><span class="studio">布局工作台 · 0.13</span>
   <div class="spacer"></div>
   <span id="finishContext"></span>
   <span id="connection" hidden role="status"></span>
@@ -48,7 +48,11 @@
       <span id="studyNote" hidden></span>
       <span id="sunInfo" hidden></span>
       <label id="sunAdjust" hidden>高度角 <input type="range" id="altitude" min="10" max="70" step="1">
-        <output id="sunAngle" for="altitude"></output><button id="sunReset" title="恢复默认高度角" aria-label="恢复默认高度角"><i data-lucide="rotate-ccw"></i></button>
+        <output id="sunAngle" for="altitude"></output><button id="sunReset" title="恢复高度角和柔光比例" aria-label="恢复高度角和柔光比例"><i data-lucide="rotate-ccw"></i></button>
+      </label>
+      <label id="softAdjust" hidden title="提高柔光比例会减弱直射光并补充漫射光，仅供对比">柔光
+        <input type="range" id="diffusion" min="0" max="100" step="1" value="0">
+        <output id="softAmount" for="diffusion">0%</output>
       </label>
     </div>
     <div id="options">

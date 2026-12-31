@@ -1,3 +1,4 @@
+import {contactShadow} from './contact.js'
 import * as T from 'three'
 import {sunDirection} from './sun.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -33,7 +34,10 @@ function geometry(p,profiles) {
       const v=(top?position.getY(i):position.getZ(i))+p.pos[top?1:2]
       // Offset separate slabs, so a vein stops at a grout line.
       const tile=p.mat==='tile'
-      uv.setXY(i,u/period+(tile?p.pos[1]/839:0),v/period+(tile?p.pos[0]/491:0))
+      const wood=p.mat==='wood'||p.zone==='cabinet'
+      // Slightly different grain phase on adjoining boards and panels.
+      uv.setXY(i,u/period+(tile?p.pos[1]/839:wood?p.pos[1]/907:0),
+        v/period+(tile?p.pos[0]/491:wood?p.pos[0]/473:0))
     }
   }
   const c=new T.Color(p.color), arr=new Float32Array(g.attributes.position.count*3)
@@ -41,23 +45,31 @@ function geometry(p,profiles) {
   g.setAttribute('color',new T.BufferAttribute(arr,3))
   return g.applyMatrix4(new T.Matrix4().makeRotationFromEuler(new T.Euler(...p.rot.map(deg),'ZYX'))).translate(...p.pos)
 }
-function noiseMap(plaid=false) {
-  const a=new Uint8Array(128*128*4)
+// Warp and weft alternate their over/under order. The yarn density and
+// irregularity are stable at every quality setting and stay in object space.
+function weaveMap(tag){
+  const n=256,data=new Uint8Array(n*n*4)
+  const stride=tag==='linen'?8:4
   let seed=7
-  for(let i=0;i<a.length;i+=4) {
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     seed=(seed*16807)%2147483647
-    const x=i/4%128,y=Math.floor(i/512)
-    const thread=(x+Math.floor(y/2))%2
-    const stripe=plaid?((x>>5)%2+(y>>5)%2)*38:0
-    a[i]=a[i+1]=a[i+2]=195+40*seed/2147483647+20*thread-stripe
-    a[i+3]=255
+    const u=2*Math.PI*i/n,v=2*Math.PI*j/n
+    const x=(i+.26*Math.sin(v*7))/stride,y=(j+.19*Math.sin(u*5))/stride
+    const over=(Math.floor(x)+Math.floor(y))&1
+    const yarn=.5-.5*Math.cos(2*Math.PI*(over?x:y))
+    const nap=6*Math.sin(3*u+Math.sin(v*3))+5*Math.sin(5*v+2*Math.cos(2*u))
+    const stripe=tag==='plaid'?((i>>6)%2+(j>>6)%2)*38:0
+    const value=189+yarn*36+over*6+20*seed/2147483647+nap-stripe
+    const k=(j*n+i)*4
+    data[k]=data[k+1]=data[k+2]=Math.min(255,value)
+    data[k+3]=255
   }
-  const tex=new T.DataTexture(a,128,128)
+  const tex=new T.DataTexture(data,n,n)
   tex.wrapS=tex.wrapT=T.RepeatWrapping
   tex.magFilter=T.LinearFilter
   tex.minFilter=T.LinearMipmapLinearFilter
   tex.generateMipmaps=tex.needsUpdate=true
-  if(!plaid)tex.repeat.set(2,2)
+  if(tag!=='plaid')tex.repeat.set(2,2)
   return tex
 }
 // Periodic wood grain and stone mottling. Shared mipmapped textures keep
@@ -68,11 +80,12 @@ function grainMap(wood) {
   for(let j=0;j<size;j++)for(let i=0;i<size;i++){
     const u=i*2*PI/size,v=j*2*PI/size
     const band=sin(u*3+cos(v*2))+sin(v*4+sin(u*5))+.6*cos(u*11+v*7)
-    const line=sin(u*38+2*sin(u*6+v)+.7*band)
+    const growth=u*21+3.3*sin(2*u+sin(v))+.8*sin(5*u+v)+.27*band
+    const line=sin(growth)+.54*cos(growth*2)+.29*sin(growth*7+v)
     const drift=.09*sin(23*u+19*v+band)+.05*cos(47*u-38*v)+.024*sin(92*u+81*v)
     const veins=sin(3*u-4*v+sin(2*u+v)+.6*band+drift)
     const crack=sin(4*u+5*v+1.4*band+2*drift)
-    const n=wood?232+11*line+6*sin(13*u+band)+5*band:
+    const n=wood?229+14*line+6*sin(13*u+band)+5*band+4*sin(176*u+5*sin(3*v+growth)):
       209+10*band+7*sin(3*band+u)+34*drift+67*Math.exp(-180*veins*veins)+30*Math.exp(-430*crack*crack)
     const k=(j*size+i)*4
     pixels[k]=pixels[k+1]=pixels[k+2]=Math.min(255,n)
@@ -125,29 +138,26 @@ export function skyDome(scene){
   }
 }
 
-function shadowMap() {
-  const canvas=document.createElement('canvas')
-  canvas.width=canvas.height=128
-  const ctx=canvas.getContext('2d')
-  ctx.filter='blur(8px)'
-  ctx.fillStyle='#ffffff'
-  ctx.fillRect(19,19,90,90)
-  return new T.CanvasTexture(canvas)
-}
-
 export function model(data,scene) {
   const root=new T.Group()
   scene.add(root)
   root.rotation.x=-Math.PI/2
-  const materials=new Map(), groups=[], movable=[], noise=noiseMap()
-  const contact=new T.MeshBasicMaterial({map:shadowMap(),color:0x382318,opacity:.23,transparent:true,depthWrite:false})
+  const materials=new Map(), groups=[], movable=[], noise=weaveMap('fabric')
   function standard(tag){
     if(!materials.has(tag)){
       const metal=tag==='metal', glass=tag==='glass'||tag==='glazing'
       const params={vertexColors:true,roughness:metal?.38:.86,metalness:metal?.16:0}
-      if(tag==='wood'||tag==='tile')Object.assign(params,{map:grainMap(tag==='wood'),roughness:tag==='wood'?.49:.23})
-      if(['fabric','plaid','satin','linen'].includes(tag))Object.assign(params,{
-        map:tag==='plaid'?noiseMap(true):noise,bumpMap:noise,bumpScale:1.3,roughness:tag==='satin'?.42:.88})
+      if(tag==='wood'||tag==='tile'){
+        const wood=tag==='wood',map=grainMap(wood)
+        Object.assign(params,{map,roughnessMap:map,roughness:wood?.51:.32})
+        if(wood)Object.assign(params,{bumpMap:map,bumpScale:.55})
+      }
+      const cloth=['fabric','plaid','satin','linen'].includes(tag)
+      if(cloth){
+        const map=tag==='plaid'||tag==='linen'?weaveMap(tag):noise
+        Object.assign(params,{map,bumpMap:map,bumpScale:.85,roughness:tag==='satin'?.42:.86,
+          sheen:tag==='satin'?.31:.13,sheenColor:0xe0d8c9,sheenRoughness:.58})
+      }
       if(tag==='mirror')Object.assign(params,{color:0x819698,roughness:.18,metalness:.32})
       if(tag==='plaster')Object.assign(params,{bumpMap:noise,bumpScale:.34,roughness:.83})
       if(tag==='quilt'){
@@ -157,7 +167,7 @@ export function model(data,scene) {
       if(tag==='keys'||tag==='lacquer')params.roughness=tag==='keys'?.34:.45
       if(glass)Object.assign(params,{opacity:.42,transparent:true,depthWrite:false})
       if(tag==='light')Object.assign(params,{emissive:0xffecc8,emissiveIntensity:.8})
-      materials.set(tag,new T.MeshStandardMaterial(params))
+      materials.set(tag,cloth?new T.MeshPhysicalMaterial(params):new T.MeshStandardMaterial(params))
       materials.get(tag).userData.finish=tag
     }
     return materials.get(tag)
@@ -181,6 +191,7 @@ export function model(data,scene) {
       if(state.normal){
         state.normal=next
         state.alert.copy(next)
+        state.alert.needsUpdate=true
         state.alert.emissive.setHex(0xe03c1a)
         state.alert.emissiveIntensity=.65
         if(mesh.material===state.alert)return
@@ -228,10 +239,19 @@ export function model(data,scene) {
         }
       })
     }
+    if(g.kind==='furniture'){
+      const contact=contactShadow(g.parts)
+      if(contact){
+        closed.push(contact)
+        node.add(contact)
+      }
+    }
     if(g.bedParts){
       const open=buildMeshes(g.bedParts)
       const closedBox=bounds.clone(),openBox=new T.Box3()
       for(const mesh of open)openBox.expandByObject(mesh)
+      const contact=contactShadow(g.bedParts)
+      if(contact)open.push(contact)
       // Keep the same object, attachments and coordinate frame. Detached
       // meshes cannot intercept clicks or ruler rays from the other state.
       item.previewBed=enabled=>{
@@ -242,13 +262,6 @@ export function model(data,scene) {
       }
     }
     if(['furniture','joint','prop'].includes(g.kind))movable.push(item)
-    if(g.kind==='furniture'){
-      const center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3())
-      const shadow=new T.Mesh(new T.PlaneGeometry(size.x*1.22+90,size.y*1.22+90),contact)
-      shadow.position.set(center.x,center.y,2)
-      shadow.raycast=()=>{}
-      node.add(shadow)
-    }
     groups.push(item)
     node.userData.item=item
     node.position.fromArray(g.pos)
@@ -333,16 +346,20 @@ export function lighting(scene,{room,lights=[]},materials) {
     sun.shadow.map?.dispose()
     sun.shadow.map=null
   }
-  function relight({lamp,sky,web,emission,sun:beam}){
+  function relight({lamp,sky,web,emission,sun:beam,soft=0}){
     const day=!emission
     ground.visible=!beam
     if(beam)sun.position.copy(sun.target.position).addScaledVector(new T.Vector3(...sunDirection(beam)),l*2)
     else sun.position.set(day ? w*.35 : w*.9,day ? 5600 : 8800,day ? 8100 : -l*.21)
     sun.color.set(beam?.color??(day?sky:lamp))
+    // Keep one depth map. Increase PCF spread while the sun fades into
+    // a wide sky fill. Bounced light is independent of the selected azimuth.
     sun.intensity=web.key
-    fill.intensity=day ? .42 : .21
+    sun.shadow.radius=beam?1+soft*6:2.5
+    fill.intensity=day ? .42+soft*.86 : .21
+    fill.position.set(day?0:1,1,day?1:-1)
     fill.color.set(day?sky:lamp)
-    hemisphere.intensity=web.ambient+(fixtures.length?0:1.4)
+    hemisphere.intensity=web.ambient+soft*.50+(fixtures.length?0:1.4)
     hemisphere.color.set(day?sky:lamp)
     hemisphere.groundColor.set(0xd7c5b9)
     for(const {key,bulb} of fixtures){
@@ -357,8 +374,8 @@ export function lighting(scene,{room,lights=[]},materials) {
     for(const tag of ['glass','glazing']){
       const glass=materials.get(tag)
       if(!glass)continue
-      glass.opacity=tag==='glazing'?(day?.22:.63):(day?.44:.93)
-      glass.color.set(day?0xffffff:0x54616a)
+      glass.opacity=tag==='glazing'?(day?.13:.37):(day?.44:.93)
+      glass.color.set(day?0xffffff:0x445263)
     }
   }
   return {relight,resolution}

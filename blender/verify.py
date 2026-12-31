@@ -121,6 +121,17 @@ if scene.get("home_light_presets"):
             sun = preset.get('sun')
             assert abs(lamp.data.energy - (sun['energy'] if sun else 0)) < .001
             if sun:
+                if 'home_sun_angles' in scene:
+                    for amount in (45,100,0):
+                        scene.home_diffusion=amount
+                        ratio=amount/100
+                        assert abs(lamp.data.energy - sun['energy']*(1-ratio)) < .001
+                        target=config['clearAngle']*(1-ratio)+config['softAngle']*ratio
+                        assert abs(lamp.data.angle-radians(target))<.0001
+                        diffuse=modes['day']['watts']['window']
+                        expected=preset['watts']['window']*(1-ratio)+diffuse*ratio
+                        assert abs(lights['window'].data.energy-expected)<.001
+                        assert panel.snapshot(scene)==base
                 az = radians(sun['azimuth'] + data['room']['orientation']['northYaw'])
                 for angle in [None, 10, 70, sun['altitude']]:
                     if angle is not None:
