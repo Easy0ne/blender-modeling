@@ -2,7 +2,7 @@
 bl_info = {
     "name": "我的家 · 布局工具",
     "author": "blender-modeling",
-    "version": (0, 13, 0),
+    "version": (0, 14, 0),
     "blender": (4, 3, 0),
     "location": "3D View > Sidebar > 我的家",
     "category": "3D View",
@@ -578,8 +578,12 @@ class HOME_OT_detail(bpy.types.Operator):
             local = owner.matrix_world.inverted() @ o.matrix_world
             w,d,h = owner['home_surface']
             # Keep the horizontal position and angle on the chosen surface.
-            if any(abs(p.x) > w*.0005+.00001 or abs(p.y) > d*.0005+.00001
-                   for p in (local @ Vector(v) for v in o.bound_box)):
+            radius = owner.get('home_corner_mm', 0)
+            def outside(point):
+                dx = max(0, abs(point.x)*1000 - w/2 + radius)
+                dy = max(0, abs(point.y)*1000 - d/2 + radius)
+                return dx*dx + dy*dy > (radius + .01)**2
+            if any(outside(local @ Vector(v)) for v in o.bound_box):
                 self.report({'WARNING'}, "请先在俯视图中把物品移到目标台面范围内")
                 return {'CANCELLED'}
             local.translation.z = h*.001
@@ -887,6 +891,11 @@ class HOME_PT_layout(bpy.types.Panel):
                 row.operator("home.action",text=title).action = key
         box = layout.box()
         o = context.active_object
+        if o and o.get('home_kind') == 'furniture':
+            for cam in scene.objects:
+                if cam.get('home_detail') and cam.parent == o:
+                    box.operator('home.action', text='特写 · '+cam.data.name,
+                                 icon='CAMERA_DATA').action = 'cam'+cam.name[:2]
         if o and o.get('home_kind') == 'joint':
             box.label(text=o.name)
             box.label(text=o['依据'])

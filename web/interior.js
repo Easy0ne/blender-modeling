@@ -2,7 +2,7 @@ import {windowReflection} from './glazing.js'
 import * as T from 'three'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 
-// Store a seat's local offset in the rest pose. Applying only the change in yaw
+// Store a seat or detail camera's local offset in the rest pose. Applying only the change in yaw
 // preserves the occupant's own pan and tilt while changing layouts.
 export function seatTracker(view,owner,camera){
   const rest=T.MathUtils.degToRad(owner.yaw)
@@ -12,7 +12,7 @@ export function seatTracker(view,owner,camera){
   return height=>{
     const {position,rotation}=owner.node
     const point=eye.clone().applyAxisAngle(up,rotation.z-rest).add(position)
-    camera.position.set(point.x,height,-point.y)
+    camera.position.set(point.x,view.follow?point.z:height,-point.y)
     camera.rotateOnWorldAxis(T.Object3D.DEFAULT_UP,rotation.z-previous)
     previous=rotation.z
   }

@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v13/home.html')
+page_path = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'private/v14/home.html')
 errors, requests = [], []
 
 
@@ -44,6 +44,17 @@ with sync_playwright() as runner:
         tab.click('#balcony')
         assert not tab.is_visible('#studyNote')
     tab.click('#viewDone')
+    detail = next((v for v in data.get('views', []) if v.get('follow')), None)
+    if detail:
+        owner = next(i for i, g in enumerate(furniture) if g['id'] == detail['follow'])
+        tab.locator('#list button:visible').nth(owner).click()
+        tab.locator('#detailViews button:visible').first.click()
+        assert tab.locator('#viewpoint option:checked').inner_text() == detail['name']
+        tab.click('#settings')
+        assert tab.is_hidden('#calibration') and tab.is_disabled('#undo')
+        tab.click('#viewDone')
+        tab.click('#clear')
+        assert tab.is_hidden('#detailViews')
     if any(view.get('anchor') for view in data.get('views', [])):
         tab.click('[data-view=seat]')
         tab.click('#settings')

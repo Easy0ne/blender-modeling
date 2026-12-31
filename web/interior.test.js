@@ -60,3 +60,17 @@ test('display budgets cap HiDPI cost and keep the logical size independent of qu
   assert.equal(displayScale('fast',320,700,3),1)
   assert.equal(displayScale('fine',320,700,3),1.75)
 })
+
+test('detail camera follows a rotated piece of furniture independently of seated height',()=>{
+  const owner={pos:[1100,1400,0],yaw:30,node:new T.Group()}
+  owner.node.position.set(1500,2000,0)
+  owner.node.rotation.z=120*Math.PI/180
+  const camera=new T.PerspectiveCamera()
+  const track=seatTracker({eye:[1300,1400,680],follow:'sample'},owner,camera)
+  track(1450)
+  const first=camera.quaternion.clone()
+  assert.ok(camera.position.distanceTo(new T.Vector3(1500,680,-2200))<1e-6)
+  track(820)
+  assert.ok(first.angleTo(camera.quaternion)<1e-6)
+  assert.equal(camera.position.y,680)
+})

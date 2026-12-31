@@ -149,8 +149,8 @@ if scene.get("home_light_presets"):
         assert abs(scene.camera.data.angle_y - radians(view['fov'])) < .00001
         facing = pose.to_3x3() @ Vector((0,0,-1))
         assert facing.dot((Vector(view['target'])-Vector(view['eye'])).normalized()) > .99999
-        if view.get('anchor'):
-            seat = objs[view['anchor']]
+        if view.get('anchor') or view.get('follow'):
+            seat = objs[view.get('anchor') or view['follow']]
             assert scene.camera.parent == seat
             rest = seat.matrix_world.copy()
             relative = rest.inverted() @ pose
@@ -162,7 +162,8 @@ if scene.get("home_light_presets"):
             assert scene.camera.matrix_world.to_quaternion().rotation_difference(moved.to_quaternion()).angle < .0001
             scene.home_eye_cm = 122
             bpy.context.view_layer.update()
-            assert abs(scene.camera.matrix_world.translation.z - 1.22) < .00001
+            height = 1.22 if view.get('anchor') else moved.translation.z
+            assert abs(scene.camera.matrix_world.translation.z - height) < .00001
             seat.matrix_world = rest
             scene.home_eye_cm = 113
             bpy.context.view_layer.update()

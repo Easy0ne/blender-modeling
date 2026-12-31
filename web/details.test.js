@@ -103,3 +103,28 @@ test('surface revision keeps unrelated poses, corrects rotated overhangs only on
     assert.deepEqual(schema.read(doc,true),doc.groups)
   }
 })
+
+test('rounded supports leave the corners clear, even with a rotated off-centre pivot',()=>{
+  const g={id:'box',bounds:new T.Box3(),footprint:[-30,-10,50,30]}
+  const owner={id:'desk',surface:[320,240,700],surfaceRadius:60,node:new T.Group()}
+  const drops=[]
+  const place=(yaw,point)=>onSurface(g,owner,yaw,point,(_,pose)=>{drops.push(pose);return true})
+  assert.deepEqual(place(0,{x:0,y:90}).pos,[0,90,700])
+  for(const yaw of [0,45,90,127,180]){
+    for(const x of [-160,160])for(const y of [-120,120]){
+      const row=place(yaw,{x,y})
+      assert.equal(row.pos[2],700)
+      const a=yaw*Math.PI/180
+      for(const i of [-30,50])for(const j of [-10,30]){
+        const u=row.pos[0]+i*Math.cos(a)-j*Math.sin(a)
+        const v=row.pos[1]+i*Math.sin(a)+j*Math.cos(a)
+        assert.ok(Math.hypot(Math.max(0,Math.abs(u)-100),Math.max(0,Math.abs(v)-60))<=60.001)
+      }
+    }
+  }
+  g.footprint=[-160,-120,160,120]
+  assert.equal(place(0,{x:0,y:0}),null)
+  assert.equal(drops.length,21)
+  delete owner.surfaceRadius
+  assert.deepEqual(place(0,{x:0,y:0}).pos,[0,0,700])
+})

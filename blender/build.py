@@ -339,6 +339,8 @@ def mesh_group(group, col, profiles, book):
         o['home_outline']=json.dumps(group['outline'])
     if 'surface' in group:
         o['home_surface']=group['surface']
+        if group.get('surfaceRadius'):
+            o['home_corner_mm']=group['surfaceRadius']
     if 'footprint' in group:
         o['home_footprint']=group['footprint']
     if group['kind'] in ('joint','prop'):
@@ -466,16 +468,18 @@ def setup_lighting(scene,data,col,objects):
         cam.lens=cam.sensor_height/(2*tan(radians(v['fov'])/2))
         cam.clip_start=.03
         aim(obj,v['eye'],v['target'])
-        if v.get('anchor'):
-            # Parent only cameras tied to a seat. Rest coordinates in the shared
-            # file remain world millimetres, even when the sofa starts rotated.
-            owner=objects[v['anchor']]
+        if v.get('anchor') or v.get('follow'):
+            # Both views start in world mm. Only seats use the eye-height control.
+            owner=objects[v.get('anchor') or v['follow']]
             assert owner['home_kind']=='furniture'
             inv=owner.rotation_euler.to_matrix().transposed()
             obj.location=inv @ (obj.location-owner.location)
             obj.rotation_euler=(inv @ obj.rotation_euler.to_matrix()).to_euler()
             obj.parent=owner
-            obj['home_eye']=True
+            if v.get('anchor'):
+                obj['home_eye']=True
+            else:
+                obj['home_detail']=True
         obj.hide_set(True)
         if i==0:scene.camera=obj
 

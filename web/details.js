@@ -14,17 +14,47 @@ export function rowFor(g){
 
 // Compute the permissible origin interval, taking account of eccentric
 // pivots (e.g. a tablet on a stand) and the local rotation on the tabletop.
-function limits(g,owner,yaw){
+function placement(g,owner,yaw){
   const {min,max}=g.bounds
-  return surfaceLimits(g.footprint??[min.x,min.y,max.x,max.y],owner.surface,yaw)
+  const rect=g.footprint??[min.x,min.y,max.x,max.y]
+  const [l,r,b,t]=surfaceLimits(rect,owner.surface,yaw)
+  if(l>r||b>t)return null
+  const [w,d,z]=owner.surface,radius=owner.surfaceRadius??0
+  const a=deg(yaw),c=Math.cos(a),s=Math.sin(a),corners=[]
+  if(radius)for(const x of [rect[0],rect[2]])for(const y of [rect[1],rect[3]]){
+    corners.push([x*c-y*s,x*s+y*c])
+  }
+  const fits=(x,y)=>corners.every(([u,v])=>{
+    const dx=Math.max(0,Math.abs(x+u)-w/2+radius)
+    const dy=Math.max(0,Math.abs(y+v)-d/2+radius)
+    return dx*dx+dy*dy<=radius*radius+1e-6
+  })
+  // Both shapes are convex and centrally symmetric. If the centred prop
+  // doesn't fit then no translation will fit at this angle.
+  const cx=(l+r)/2,cy=(b+t)/2
+  if(!fits(cx,cy))return null
+  function constrain(point){
+    const x=clamp(point.x,l,r),y=clamp(point.y,b,t)
+    if(fits(x,y))return [x,y,z]
+    let lo=0,hi=1
+    for(let i=0;i<24;i++){
+      const m=(lo+hi)/2
+      if(fits(cx+(x-cx)*m,cy+(y-cy)*m))lo=m
+      else hi=m
+    }
+    return [cx+(x-cx)*lo,cy+(y-cy)*lo,z]
+  }
+  return {l,r,b,t,fits,constrain}
 }
 
 export function onSurface(g,owner,yaw,point,free){
-  const [left,right,bottom,top]=limits(g,owner,yaw)
-  if(right<left||top<bottom)return null
-  const z=owner.surface[2]
-  const candidates=[[clamp(point.x,left,right),clamp(point.y,bottom,top),z]]
-  for(let x=left;x<=right;x+=18)for(let y=bottom;y<=top;y+=18)candidates.push([x,y,z])
+  const area=placement(g,owner,yaw)
+  if(!area)return null
+  const {l,r,b,t}=area
+  const candidates=[area.constrain(point)]
+  for(let x=l;x<=r;x+=18)for(let y=b;y<=t;y+=18){
+    if(area.fits(x,y))candidates.push([x,y,owner.surface[2]])
+  }
   candidates.sort(([x,y],[u,v])=>(x-point.x)**2+(y-point.y)**2-(u-point.x)**2-(v-point.y)**2)
   const support=rowFor(owner)
   for(const pos of candidates){
@@ -63,14 +93,14 @@ export function details(groups,root,{current,edit,notify,free,record,snapshot,sy
     if(g.kind!=='prop')return
     const owner=g.node.parent.userData.item
     if(!owner)return
-    const [l,r,b,t]=limits(g,owner,degrees(g.node.rotation.z))
-    if(l>r||b>t){
+    const area=placement(g,owner,degrees(g.node.rotation.z))
+    if(!area){
       if(before)place(g,before)
       notify('当前朝向超出台面')
       return
     }
     const p=g.node.position
-    p.set(clamp(p.x,l,r),clamp(p.y,b,t),owner.surface[2])
+    p.fromArray(area.constrain(p))
   }
   $('detach').onclick=()=>edit(g=>{
     root.attach(g.node)
@@ -118,6 +148,11 @@ export function details(groups,root,{current,edit,notify,free,record,snapshot,sy
       $('supports').hidden=!!g.floorOnly
       $('propStatus').textContent=owner?'跟随 · '+owner.name:'独立 · 底面离地 '+Math.round(g.node.position.z)+' mm'
       $('note').textContent=owner?'坐标以所跟随台面为准，可在台面上拖动。':g.source
+      if(owner?.surfaceRadius){
+        const area=placement(g,owner,degrees(g.node.rotation.z)),p=g.node.position
+        if(!area||area.constrain(p).some((v,i)=>Math.abs(v-p.getComponent(i))>.05))
+          $('note').textContent='物品可能探出台面圆角，请拖回桌内核对。'
+      }
     }
     if(joint){
       const [dx,dy,angle,tilt]=g.motion

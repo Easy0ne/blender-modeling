@@ -167,6 +167,10 @@ dialog::backdrop{background:#17262044}
 
 .headline,#categories,#jointEdit label{display:flex;align-items:center;justify-content:space-between;gap:5px}
 .headline h2{font-size:18px}
+#detailViews{display:flex;gap:5px;margin:7px 0 11px;align-items:center}
+#detailViews::before{content:'特写';font-size:12px;color:var(--accent)}
+#detailViews button{background:#e8f3ef;color:var(--accent);font-size:12px;flex:1;min-height:32px;padding:0 4px}
+#detailViews button:hover{background:#d3e9e1}
 #focus{color:var(--accent);min-width:62px;flex-shrink:0;font-size:12px;padding:0 4px}
 #categories{padding:10px 14px;flex-shrink:0}
 #categories button{flex:1}

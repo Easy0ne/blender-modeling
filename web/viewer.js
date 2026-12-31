@@ -87,14 +87,14 @@ function syncWalls(){
 }
 const shade=contactShading(renderer,scene)
 const settings=viewSettings({scene,renderer,groups,data,draw,resize,changeFov,resolution})
-let trackSeat=null
+let trackView=null
 let dirty=false,redrawTimer
 function draw(){
   if(dirty)return
   dirty=true
   requestAnimationFrame(()=>{
     dirty=false
-    trackSeat?.(settings.height())
+    trackView?.(settings.height())
     syncWalls()
     backdrop(camera,inside(),!presets[$('illumination').value].emission)
     if(mode==='roam')tour.paint()
@@ -111,6 +111,18 @@ const seatpoint=$('seatpoint')
 for(const [i,v] of (data.views||[]).entries()){
   viewpoint.add(new Option(v.name,i))
   if(v.anchor)seatpoint.add(new Option(v.name,i))
+  if(v.follow){
+    const button=document.createElement('button')
+    button.dataset.follow=v.follow
+    button.textContent=v.name
+    button.title='特写随家具移动 · '+v.name
+    button.onclick=()=>{
+      viewpoint.value=i
+      initView('inside')
+      aside.classList.remove('expanded')
+    }
+    $('detailViews').append(button)
+  }
 }
 seatpoint.onchange=()=>initView('seat')
 viewpoint.onchange=()=>initView('inside')
@@ -150,7 +162,7 @@ function initView(view){
   document.body.classList.toggle('roaming',entering)
   renderer.shadowMap.autoUpdate=!['inside','seat','roam'].includes(view)
   renderer.shadowMap.needsUpdate=true
-  trackSeat=null
+  trackView=null
   seatpoint.hidden=view!=='seat'||seatpoint.length<2
   viewpoint.hidden=view!=='inside'||viewpoint.length<2
   if(view!=='plan')walk.close()
@@ -187,9 +199,9 @@ function initView(view){
     camera.fov=v?.fov||68
     camera.position.copy(vector(...eye))
     camera.lookAt(vector(...aim))
-    if(!entering&&v?.anchor){
-      const owner=movable.find(g=>g.id===v.anchor)
-      if(owner)trackSeat=seatTracker(v,owner,camera)
+    if(!entering&&(v?.anchor||v?.follow)){
+      const owner=movable.find(g=>g.id===(v.anchor||v.follow))
+      if(owner)trackView=seatTracker(v,owner,camera)
     }
     if(entering){
       camera.fov=65
@@ -216,7 +228,7 @@ function initView(view){
     camera.position.copy(target).addScaledVector(toward,distance)
   }
   camera.updateProjectionMatrix()
-  settings.view(!!trackSeat,inside()?camera.fov:null)
+  settings.view(!!trackView&&(view==='seat'||!!data.views[viewpoint.value].anchor),inside()?camera.fov:null)
   if(!inside())controls.update()
   controls.addEventListener('change',draw)
   document.querySelectorAll('[data-view]').forEach(el=>el.classList.toggle('active',el.dataset.view===mode))
@@ -394,6 +406,12 @@ function syncPanel(){
   const g=selected
   $('position').hidden=!(data.axes&&g?.outline)
   $('clear').hidden=$('focus').hidden=!g
+  const closeups=$('detailViews')
+  closeups.hidden=true
+  for(const b of closeups.children){
+    b.hidden=b.dataset.follow!==g?.id
+    if(!b.hidden)closeups.hidden=false
+  }
   $('edit').hidden=!g||g.kind==='joint'
   $('restore').hidden=g?.kind==='prop'&&!g.floorOnly
   $('label').textContent=g?'家具编辑':'空间概览'

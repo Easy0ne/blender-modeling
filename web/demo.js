@@ -14,7 +14,8 @@ const demo={
   axes:[[['左墙',0,1],['右墙',4200,-1]],[['下边界',0,1],['上墙',4500,-1]]],
   views:[
     {name:'示例客厅',eye:[2100,4160,1520],target:[2100,2050,640],fov:60},
-    {name:'示例沙发',anchor:'demo-seat',eye:[2100,3700,1130],target:[2100,520,940],fov:54}
+    {name:'示例沙发',anchor:'demo-seat',eye:[2100,3700,1130],target:[2100,520,940],fov:54},
+    {name:'书册与桌面',follow:'demo-table',eye:[2860,3140,940],target:[2200,2100,420],fov:42}
   ],
   checks:[
     {id:'example',title:'示例茶几长边',note:'虚构示例。沿桌面长边量两端外沿，仅用于试用复尺功能。',
